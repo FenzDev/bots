@@ -6,7 +6,7 @@ import {
   resources,
 } from '../../../repositories/resource.repository.js';
 import { ObjectId, WithId } from 'mongodb';
-import { TELEGRAM_SUPERADMIN_ID } from '../../../config/env.js';
+import { GDRIVE_BASE_ID, TELEGRAM_SUPERADMIN_ID } from '../../../config/env.js';
 import { resourcesModules } from '../../../repositories/module.repository.js';
 import logger from '../../../lib/logger.js';
 import { userResHistory } from '../../../repositories/res_user_history.repository.js';
@@ -449,6 +449,12 @@ export default async (bot: Bot) => {
         menu.text(`🕘 ${resFolder.join('»')}`, `res:${resFolder.join(':')}`);
         menu.row();
       });
+
+      menu.url(
+        `🔗 Link to drive`,
+        `https://drive.google.com/drive/folders/${GDRIVE_BASE_ID}?usp=sharing`,
+      );
+      menu.row();
     }
 
     menu.text('❌ Exit', `delete-msg`);
