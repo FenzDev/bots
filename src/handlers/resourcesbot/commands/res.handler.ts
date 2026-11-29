@@ -25,7 +25,13 @@ export default async (bot: Bot) => {
         ...parts.slice(0, -1).map((part) => decodeURIComponent(part)),
       ].join('/');
 
-      const resArray = await resources.findResourcesByNamePrefix(resFolderName);
+      const resArray = (await resources.findResourcesByNamePrefix(resFolderName)).filter(resource => {
+        const endParts = resource.name
+          .substring(resFolderName.length)
+          .split('/')
+          .filter((p) => p !== '');
+        return endParts.length === 1;
+      });
 
       if (resArray.length === 0) {
         return next();
