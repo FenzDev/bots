@@ -14,18 +14,25 @@ import { userResHistory } from '../../../repositories/res_user_history.repositor
 export default async (bot: Bot) => {
   bot.command('res', async (ctx, next) => {
     if (!ctx.match?.trim()) {
+      return next();
     }
 
-    const resFolderName = [
-      'res',
-      ...ctx.match.split(' ').map((part) => decodeURIComponent(part)),
-    ].join('/');
+    const parts = ctx.match.split(' ');
 
-    const resArray = await resources.findResourcesByNamePrefix(resFolderName);
+    if (parts.at(-1)?.trim() === '*') {
+      const resFolderName = [
+        'res',
+        ...parts.slice(0, -1).map((part) => decodeURIComponent(part)),
+      ].join('/');
 
-    if (ctx.match.trim() === '' || resArray.length === 0) {
-      await displayMenu(
-        [],
+      const resArray = await resources.findResourcesByNamePrefix(resFolderName);
+
+      if (resArray.length === 0) {
+        return next();
+      }
+
+      displayResourcesList(
+        resArray,
         ctx.chat.id,
         ctx.message?.is_topic_message
           ? ctx.message.message_thread_id
@@ -36,12 +43,15 @@ export default async (bot: Bot) => {
       return next();
     }
 
-    await displayResourcesList(
-      resArray,
-      ctx.chatId,
+    await displayMenu(
+      ctx.match.trim() === ''
+        ? []
+        : parts.map((part) => decodeURIComponent(part)),
+      ctx.chat.id,
       ctx.message?.is_topic_message ? ctx.message.message_thread_id : undefined,
       ctx.chat.id !== ctx.from?.id ? ctx.from?.id : undefined,
     );
+
     return next();
   });
 
