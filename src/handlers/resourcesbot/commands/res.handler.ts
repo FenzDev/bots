@@ -50,7 +50,7 @@ export default async (bot: Bot) => {
     }
 
     await displayMenu(
-      parts.length === 0 || parts[0].trim() === ''
+      !parts || parts.length === 0 || parts[0].trim() === ''
         ? []
         : parts.map((part) => decodeURIComponent(part)),
       ctx.chat.id,
