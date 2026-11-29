@@ -13,11 +13,7 @@ import { userResHistory } from '../../../repositories/res_user_history.repositor
 
 export default async (bot: Bot) => {
   bot.command('res', async (ctx, next) => {
-    if (!ctx.match?.trim()) {
-      return next();
-    }
-
-    const parts = ctx.match.split(' ');
+    const parts = ctx.match?.split(' ') || [];
 
     if (parts.at(-1)?.trim() === '*') {
       const resFolderName = [
@@ -25,7 +21,9 @@ export default async (bot: Bot) => {
         ...parts.slice(0, -1).map((part) => decodeURIComponent(part)),
       ].join('/');
 
-      const resArray = (await resources.findResourcesByNamePrefix(resFolderName)).filter(resource => {
+      const resArray = (
+        await resources.findResourcesByNamePrefix(resFolderName)
+      ).filter((resource) => {
         const endParts = resource.name
           .substring(resFolderName.length)
           .split('/')
