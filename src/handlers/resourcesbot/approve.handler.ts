@@ -100,7 +100,7 @@ ${resNameEncoded}
 
     if (resourceFilesAssociated.length === 1) {
       const uploadResult = await uploadFile(
-        resFolderName.substring(3),
+        resFolderName,
         bot,
         resourceFilesAssociated[0].fileId,
         resFileName,
@@ -122,7 +122,7 @@ Cause: ${uploadResult.error}
     } else {
       for (const resFile of resourceFilesAssociated) {
         const uploadResult = await uploadFile(
-          `${resFolderName.substring(3)}/${resFileName}`,
+          `${resFolderName}/${resFileName}`,
           bot,
           resFile.fileId,
           resFile.fileName,
