@@ -1,0 +1,258 @@
+import {
+  AttachmentBuilder,
+  type MessageCreateOptions,
+} from "discord.js";
+import type { Bot } from "grammy";
+import type { Message } from "grammy/types";
+
+import logger from "../../lib/logger.js";
+import { promoDiscordBot } from "../../lib/bots/discord.js";
+import { discordForwardTracks } from "../../repositories/discord_forward.repository.js";
+import { discordForwardedMessages } from "../../repositories/discord_forwarded_message.repository.js";
+import { getTelegramOriginalMessageKeys } from "./telegram-message-identity.js";
+
+type TelegramMedia = {
+  fileId: string;
+  fileName: string;
+};
+
+function getTelegramMedia(message: Message): TelegramMedia | null {
+  if ("photo" in message && message.photo) {
+    const photo = message.photo.at(-1);
+    return photo
+      ? { fileId: photo.file_id, fileName: `photo-${message.message_id}.jpg` }
+      : null;
+  }
+  if ("animation" in message && message.animation) {
+    return {
+      fileId: message.animation.file_id,
+      fileName: `animation-${message.message_id}.mp4`,
+    };
+  }
+  if ("audio" in message && message.audio) {
+    return {
+      fileId: message.audio.file_id,
+      fileName: message.audio.file_name ?? `audio-${message.message_id}.mp3`,
+    };
+  }
+  if ("document" in message && message.document) {
+    return {
+      fileId: message.document.file_id,
+      fileName:
+        message.document.file_name ?? `document-${message.message_id}`,
+    };
+  }
+  if ("video" in message && message.video) {
+    return {
+      fileId: message.video.file_id,
+      fileName: message.video.file_name ?? `video-${message.message_id}.mp4`,
+    };
+  }
+  if ("video_note" in message && message.video_note) {
+    return {
+      fileId: message.video_note.file_id,
+      fileName: `video-note-${message.message_id}.mp4`,
+    };
+  }
+  if ("voice" in message && message.voice) {
+    return {
+      fileId: message.voice.file_id,
+      fileName: `voice-${message.message_id}.ogg`,
+    };
+  }
+  if ("sticker" in message && message.sticker) {
+    return {
+      fileId: message.sticker.file_id,
+      fileName: `sticker-${message.message_id}.webp`,
+    };
+  }
+
+  return null;
+}
+
+function getMessageText(message: Message): string {
+  if ("text" in message && message.text) {
+    return message.text;
+  }
+  if ("caption" in message) {
+    return message.caption ?? "";
+  }
+  if ("poll" in message && message.poll) {
+    return [
+      `Poll: ${message.poll.question}`,
+      ...message.poll.options.map((option) => `- ${option.text}`),
+    ].join("\n");
+  }
+  if ("location" in message && message.location) {
+    return `Location: ${message.location.latitude}, ${message.location.longitude}`;
+  }
+  if ("venue" in message && message.venue) {
+    return `Venue: ${message.venue.title}\n${message.venue.address}`;
+  }
+  if ("contact" in message && message.contact) {
+    return `Contact: ${message.contact.first_name} ${message.contact.phone_number}`;
+  }
+
+  return "";
+}
+
+async function downloadTelegramMedia(
+  bot: Bot,
+  media: TelegramMedia,
+): Promise<Buffer> {
+  const file = await bot.api.getFile(media.fileId);
+
+  if (!file.file_path) {
+    throw new Error("Telegram did not provide a file path for the message.");
+  }
+
+  const response = await fetch(
+    `https://api.telegram.org/file/bot${bot.token}/${file.file_path}`,
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Telegram file download failed with status ${response.status}.`,
+    );
+  }
+
+  return Buffer.from(await response.arrayBuffer());
+}
+
+function getThreadId(message: Message): number | null {
+  return message.is_topic_message
+    ? (message.message_thread_id ?? null)
+    : null;
+}
+
+export async function initializeDiscordForwarding() {
+  await Promise.all([
+    discordForwardTracks.ensureIndexes(),
+    discordForwardedMessages.ensureIndexes(),
+  ]);
+}
+
+export async function forwardTelegramMessageToDiscord(
+  bot: Bot,
+  message: Message,
+) {
+  if (message.from?.is_bot) {
+    return;
+  }
+
+  const tracks = await discordForwardTracks.findBySource(
+    message.chat.id,
+    getThreadId(message),
+  );
+
+  if (!tracks.length) {
+    return;
+  }
+
+  const media = getTelegramMedia(message);
+  let mediaBuffer: Buffer | undefined;
+
+  if (media) {
+    try {
+      mediaBuffer = await downloadTelegramMedia(bot, media);
+    } catch (err) {
+      logger.error(
+        { err, chatId: message.chat.id, messageId: message.message_id },
+        "Failed to download Telegram media for Discord forwarding.",
+      );
+      return;
+    }
+  }
+
+  const messageText = getMessageText(message);
+
+  if (!messageText && !media) {
+    return;
+  }
+
+  const identityKeys = getTelegramOriginalMessageKeys(message);
+
+  for (const track of tracks) {
+    const key = {
+      toChannelId: track.toChannelId,
+      identityKeys,
+    };
+
+    const reservedAt = await discordForwardedMessages.claim(key);
+
+    if (!reservedAt) {
+      continue;
+    }
+
+    try {
+      const channel = await promoDiscordBot.channels.fetch(track.toChannelId);
+
+      if (!channel?.isSendable()) {
+        throw new Error(
+          `Discord channel ${track.toChannelId} is unavailable or not sendable.`,
+        );
+      }
+
+      const mentionText = track.mentions.map((id) => `<@${id}>`).join(" ");
+      const availableTextLength =
+        2000 - mentionText.length - (mentionText ? 1 : 0);
+      const files: AttachmentBuilder[] = [];
+
+      if (media && mediaBuffer) {
+        files.push(
+          new AttachmentBuilder(mediaBuffer, {
+            name: media.fileName.replace(/[\\/\r\n]/g, "_"),
+          }),
+        );
+      }
+
+      let forwardedText = messageText;
+
+      if (messageText.length > availableTextLength) {
+        files.push(
+          new AttachmentBuilder(Buffer.from(messageText), {
+            name: `telegram-message-${message.message_id}.txt`,
+          }),
+        );
+        forwardedText = "Full Telegram message text is attached.";
+      }
+
+      const content = [mentionText, forwardedText].filter(Boolean).join("\n");
+      const payload: MessageCreateOptions = {
+        content: content || undefined,
+        allowedMentions: {
+          parse: [],
+          users: track.mentions,
+        },
+        files,
+      };
+
+      const sentMessage = await channel.send(payload);
+
+      await discordForwardedMessages.markSent(
+        key,
+        reservedAt,
+        sentMessage.id,
+      );
+    } catch (err) {
+      try {
+        await discordForwardedMessages.release(key, reservedAt);
+      } catch (releaseError) {
+        logger.error(
+          { err: releaseError, toChannelId: track.toChannelId },
+          "Failed to release Discord forward reservation.",
+        );
+      }
+
+      logger.error(
+        {
+          err,
+          chatId: message.chat.id,
+          messageId: message.message_id,
+          toChannelId: track.toChannelId,
+        },
+        "Failed to forward Telegram message to Discord.",
+      );
+    }
+  }
+}

@@ -1,0 +1,130 @@
+import { MongoServerError, type Collection } from "mongodb";
+
+import { db } from "../lib/mongodb.js";
+
+type ForwardedMessageKey = {
+  toChannelId: string;
+  identityKeys: string[];
+};
+
+type ForwardedMessage = ForwardedMessageKey & {
+  status: "sending" | "sent";
+  reservedAt: Date;
+  sentAt?: Date;
+  discordMessageId?: string;
+};
+
+function identityFilter(key: ForwardedMessageKey) {
+  return {
+    toChannelId: key.toChannelId,
+    identityKeys: { $in: key.identityKeys },
+  };
+}
+
+const collection: Collection<ForwardedMessage> =
+  db.collection<ForwardedMessage>("discord_forwarded_messages");
+
+const RESERVATION_TIMEOUT_MS = 10 * 60 * 1000;
+
+async function ensureIndexes() {
+  await collection.createIndex(
+    {
+      toChannelId: 1,
+      identityKeys: 1,
+    },
+    {
+      unique: true,
+    },
+  );
+}
+
+async function claim(key: ForwardedMessageKey): Promise<Date | null> {
+  const reservedAt = new Date();
+  const staleBefore = new Date(
+    reservedAt.getTime() - RESERVATION_TIMEOUT_MS,
+  );
+
+  const reclaimed = await collection.updateOne(
+    {
+      ...identityFilter(key),
+      status: "sending",
+      reservedAt: { $lt: staleBefore },
+    },
+    {
+      $set: { reservedAt },
+    },
+  );
+
+  if (reclaimed.modifiedCount === 1) {
+    return reservedAt;
+  }
+
+  try {
+    await collection.insertOne({
+      ...key,
+      status: "sending",
+      reservedAt,
+    });
+    return reservedAt;
+  } catch (error) {
+    if (!(error instanceof MongoServerError) || error.code !== 11000) {
+      throw error;
+    }
+
+    const reclaimed = await collection.updateOne(
+      {
+        ...identityFilter(key),
+        status: "sending",
+        reservedAt: { $lt: staleBefore },
+      },
+      {
+        $set: { reservedAt },
+      },
+    );
+
+    return reclaimed.modifiedCount === 1 ? reservedAt : null;
+  }
+}
+
+async function markSent(
+  key: ForwardedMessageKey,
+  reservedAt: Date,
+  discordMessageId: string,
+) {
+  const result = await collection.updateOne(
+    {
+      ...identityFilter(key),
+      status: "sending",
+      reservedAt,
+    },
+    {
+      $set: {
+        status: "sent",
+        sentAt: new Date(),
+        discordMessageId,
+      },
+      $unset: {
+        reservedAt: "",
+      },
+    },
+  );
+
+  if (result.matchedCount !== 1) {
+    throw new Error("Discord forward reservation was lost before completion.");
+  }
+}
+
+async function release(key: ForwardedMessageKey, reservedAt: Date) {
+  await collection.deleteOne({
+    ...identityFilter(key),
+    status: "sending",
+    reservedAt,
+  });
+}
+
+export const discordForwardedMessages = {
+  ensureIndexes,
+  claim,
+  markSent,
+  release,
+};

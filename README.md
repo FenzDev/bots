@@ -1,99 +1,121 @@
-# bots
+# Fenz Study Helper Bots
 
-## Bot runtimes
+A TypeScript service that runs Telegram study-helper bots, scheduled timetable
+and weather jobs, and a Discord bot for forwarding selected Telegram messages.
+MongoDB stores runtime configuration, resources, message history, and forwarding
+routes.
 
-Telegram bots use long polling in development and webhooks in production. The
-`promoDiscordBot` connects to Discord through its Gateway in both environments;
-Discord bot clients do not use Telegram-style polling or webhooks. It currently
-connects without intents or event handlers. Configure `DISCORD_PROMO_BOT_TOKEN`
-to enable it.
+## Bots and features
 
-## Getting started
+- **ChillBot** — AI-assisted replies in tracked chats, message history, and
+  superadmin tools for configuring the bots.
+- **ResourcesBot** — browse SIQ L3 resources with `/res`; collect and review
+  resource submissions.
+- **TimetableBot** — retrieve the latest timetable PDF with `/edt`; scheduled
+  checks publish timetable changes.
+- **GuardBot** — registered Telegram bot; feature-specific handlers are not
+  currently included.
+- **promoDiscordBot** — sends messages from configured Telegram chats/topics to
+  Discord channels. It connects through Discord's Gateway and does not receive
+  Discord events.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+Scheduled weather forecast broadcasts are also loaded by the service.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Requirements
 
-## Add your files
+- Node.js supported by the installed dependencies
+- pnpm (the project is configured for pnpm 11)
+- A MongoDB database
+- Telegram bot tokens and a Discord bot token
+- Google AI, Google Drive, and Apps Script credentials for the corresponding
+  features
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## Setup
 
+```powershell
+pnpm install
+Copy-Item .example.env .env
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/fenzdev1/bots.git
-git branch -M main
-git push -uf origin main
+
+On macOS or Linux, use `cp .example.env .env` instead. Fill in the required
+values in `.env` before starting the service. Keep real credentials private and
+do not commit `.env`.
+
+The development and production scripts set `NODE_ENV` automatically. `PORT`
+defaults to `3000`; all other variables below must be configured.
+
+| Variables | Purpose |
+| --- | --- |
+| `WEB_URL`, `PORT` | Public base URL and HTTP server port. Production Telegram webhooks require a publicly reachable HTTPS URL. |
+| `TELEGRAM_*_TOKEN`, `TELEGRAM_*_USERNAME` | Credentials for ChillBot, GuardBot, ResourcesBot, and TimetableBot. |
+| `TELEGRAM_WEBHOOK_SECRET` | Secret used to verify Telegram webhook requests. |
+| `TELEGRAM_SUPERADMIN_ID`, `TELEGRAM_SUPERADMIN_USERNAME` | Superadmin identity for administrative commands. |
+| `DISCORD_PROMO_BOT_TOKEN` | Token for `promoDiscordBot`. |
+| `MONGODB_URI`, `DB_MAX_HISTORY_MESSAGES` | MongoDB connection and Telegram message-history limit. |
+| `GOOGLE_AI_API_KEY` | Google AI access for ChillBot. |
+| `GDRIVE_BASE_ID`, `GOOGLE_APPS_SCRIPT_URL`, `GOOGLE_APPS_SCRIPT_SECRET` | Google Drive resources and Apps Script integration. |
+| `TIMETABLE_CHECK_SCHEDULE`, `TIMETABLE_CHECK_SETTLEMENT_DELAY` | Timetable check schedule and change-settlement delay. |
+
+See [.example.env](./.example.env) for the complete variable list.
+
+## Run and build
+
+```sh
+pnpm dev
 ```
 
-## Integrate with your tools
+Development runs the TypeScript entry point with watch mode. Each distinct
+Telegram bot token uses long polling, and `promoDiscordBot` connects to the
+Discord Gateway.
 
-* [Set up project integrations](https://gitlab.com/fenzdev1/bots/-/settings/integrations)
+```sh
+pnpm typecheck
+pnpm build
+pnpm start
+```
 
-## Collaborate with your team
+`pnpm build` compiles TypeScript into `dist/` and copies runtime assets.
+`pnpm start` runs the compiled app in production: Telegram bots use webhook
+routes at `/webhook/<bot-name>`, while the Discord bot maintains its Gateway
+connection. Ensure `WEB_URL` points to the deployed service and that the
+deployment accepts requests on `PORT`.
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+`pnpm test` is currently a placeholder; no automated test suite is configured.
 
-## Test and Deploy
+## Forward Telegram messages to Discord
 
-Use the built-in continuous integration in GitLab.
+1. Add the Discord bot to the target server and grant it **View Channel**,
+   **Send Messages**, and **Attach Files** permissions.
+2. In Telegram, add the bots that should observe messages to the source chat.
+   For production, make sure Telegram webhooks are active for those bots.
+3. Use ChillBot's superadmin-only `/chatinfo` command to find the Telegram chat
+   and topic IDs.
+4. Configure a route with `/setforward` in ChillBot:
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+   ```text
+   /setforward fromChatId=-1001234567890 fromThreadId=null mentions=[] toChannelId=12345678901234567
+   ```
 
-***
+`fromThreadId=null` matches messages outside forum topics. Set it to a topic ID
+to forward only that topic. `mentions` is optional and accepts Discord user IDs
+in brackets, for example `mentions=[12345678901234567,23456789012345678]`.
+Omitting it or using `mentions=[]` sends no Discord user mentions.
 
-# Editing this README
+Messages and common media are forwarded to each matching route. An original
+Telegram message is deduplicated per Discord destination, including when it is
+forwarded through multiple tracked Telegram chats. Telegram exposes original
+chat/message IDs for channel forwards; for some group or private forwards those
+IDs are hidden, so the service uses a best-effort fingerprint based on the
+original sender, forward date, and message content or media identity. Identical
+messages can occasionally collide in that fallback.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Project layout
 
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- `src/handlers/` — Telegram bot commands and update handlers; `shared/` handlers
+  are loaded by each distinct Telegram bot.
+- `src/services/` — feature and integration logic, including Telegram-to-Discord
+  forwarding.
+- `src/repositories/` — MongoDB access and indexes.
+- `src/config/` — environment validation and configuration schemas.
+- `src/schedules/` — scheduled timetable and weather jobs.
+- `src/lib/bots/` — Telegram bot instances, Discord client, and handler loading.
