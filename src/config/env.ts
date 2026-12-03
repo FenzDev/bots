@@ -16,6 +16,10 @@ const envSchema = z.object({
   TELEGRAM_RESOURCESBOT_TOKEN: z.string().nonempty(),
   TELEGRAM_TIMETABLEBOT_TOKEN: z.string().nonempty(),
   DISCORD_PROMO_BOT_TOKEN: z.string().nonempty(),
+  DISCORD_PROMO_GUILD_ID: z
+    .string()
+    .regex(/^\d{17,20}$/)
+    .optional(),
   TELEGRAM_CHILLBOT_USERNAME: z.string().nonempty(),
   TELEGRAM_GUARDBOT_USERNAME: z.string().nonempty(),
   TELEGRAM_RESOURCESBOT_USERNAME: z.string().nonempty(),
@@ -53,6 +57,7 @@ export const {
   TELEGRAM_TIMETABLEBOT_TOKEN,
   TELEGRAM_RESOURCESBOT_TOKEN,
   DISCORD_PROMO_BOT_TOKEN,
+  DISCORD_PROMO_GUILD_ID,
   TELEGRAM_CHILLBOT_USERNAME,
   TELEGRAM_GUARDBOT_USERNAME,
   TELEGRAM_TIMETABLEBOT_USERNAME,

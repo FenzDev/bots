@@ -16,8 +16,8 @@ routes.
 - **GuardBot** — registered Telegram bot; feature-specific handlers are not
   currently included.
 - **promoDiscordBot** — sends messages from configured Telegram chats/topics to
-  Discord channels. It connects through Discord's Gateway and does not receive
-  Discord events.
+  Discord channels, provides group-selection buttons, and offers utility slash
+  commands.
 
 Scheduled weather forecast broadcasts are also loaded by the service.
 
@@ -51,6 +51,7 @@ defaults to `3000`; all other variables below must be configured.
 | `TELEGRAM_WEBHOOK_SECRET` | Secret used to verify Telegram webhook requests. |
 | `TELEGRAM_SUPERADMIN_ID`, `TELEGRAM_SUPERADMIN_USERNAME` | Superadmin identity for administrative commands. |
 | `DISCORD_PROMO_BOT_TOKEN` | Token for `promoDiscordBot`. |
+| `DISCORD_PROMO_GUILD_ID` | Optional guild ID for immediate, server-specific slash-command registration. Omit to register commands globally. |
 | `MONGODB_URI`, `DB_MAX_HISTORY_MESSAGES` | MongoDB connection and Telegram message-history limit. |
 | `GOOGLE_AI_API_KEY` | Google AI access for ChillBot. |
 | `GDRIVE_BASE_ID`, `GOOGLE_APPS_SCRIPT_URL`, `GOOGLE_APPS_SCRIPT_SECRET` | Google Drive resources and Apps Script integration. |
@@ -66,7 +67,17 @@ pnpm dev
 
 Development runs the TypeScript entry point with watch mode. Each distinct
 Telegram bot token uses long polling, and `promoDiscordBot` connects to the
-Discord Gateway.
+Discord Gateway. Its slash commands are registered at startup; setting
+`DISCORD_PROMO_GUILD_ID` makes them available to that server without waiting
+for global command propagation.
+
+Discord provides `/help`, `/ping`, `/serverinfo`, `/userinfo`, and the
+administrator-only `/setup` command. `/setup` posts the ISIL/SIQ group panel;
+selecting a group assigns that group role and `Student`, while removing any
+previous ISIL/SIQ group role and the `Foreign` role. Create the `Student` role
+and all eight group roles in Discord before using the panel. The bot needs
+permission to manage those roles, and its highest role must be above the roles
+it assigns and removes.
 
 ```sh
 pnpm typecheck

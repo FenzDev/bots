@@ -4,19 +4,18 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { Bot } from "grammy";
 import { z } from "zod";
 
 import logger from "../logger.js";
 
-type BotHandler = (bot: Bot) => void | Promise<void>;
+type BotHandler<T> = (bot: T) => void | Promise<void>;
 
 const handlerModuleSchema = z.object({
   default: z.function(),
 });
 
-export async function loadHandlers(
-  bot: Bot,
+export async function loadHandlers<T>(
+  bot: T,
   handlersDirectory: string,
 ) {
   const entries = await readdir(handlersDirectory, {
@@ -53,7 +52,7 @@ export async function loadHandlers(
         continue;
       }
 
-      const handler = result.data.default as BotHandler;
+      const handler = result.data.default as BotHandler<T>;
 
       await handler(bot);
       num++;
