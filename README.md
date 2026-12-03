@@ -1,6 +1,12 @@
 # bots
 
+## Bot runtimes
 
+Telegram bots use long polling in development and webhooks in production. The
+`promoDiscordBot` connects to Discord through its Gateway in both environments;
+Discord bot clients do not use Telegram-style polling or webhooks. It currently
+connects without intents or event handlers. Configure `DISCORD_PROMO_BOT_TOKEN`
+to enable it.
 
 ## Getting started
 

@@ -12,6 +12,7 @@ import { Bot, webhookCallback } from "grammy";
 import { connectDatabase } from "./lib/mongodb.js";
 import { handleSchedules } from "./lib/cron-schedules.js";
 import { verifyWebhookSecret } from "./services/server/verifyWebhookSecret.js";
+import { connectPromoDiscordBot } from "./lib/bots/discord.js";
 
 const ALLOWED_UPDATES = [
   "message",
@@ -118,6 +119,9 @@ logger.info(`> ${NODE_ENV.toUpperCase()}`);
 
 await connectDatabase();
 await handleBots(handleConfig);
+if (NODE_ENV !== "test") {
+  await connectPromoDiscordBot();
+}
 await handleSchedules();
 
 if (NODE_ENV === "production") {
