@@ -104,13 +104,16 @@ deployment accepts requests on `PORT`.
 4. Configure a route with `/setforward` in ChillBot:
 
    ```text
-   /setforward fromChatId=-1001234567890 fromThreadId=null mentions=[] toChannelId=12345678901234567
+   /setforward fromChatId=-1001234567890 fromThreadId=null mentions=[] includeBareText=false toChannelId=12345678901234567
    ```
 
 `fromThreadId=null` matches messages outside forum topics. Set it to a topic ID
 to forward only that topic. `mentions` is optional and accepts Discord user IDs
 in brackets, for example `mentions=[12345678901234567,23456789012345678]`.
 Omitting it or using `mentions=[]` sends no Discord user mentions.
+`includeBareText` defaults to `true`; set it to `false` to skip messages that
+contain only plain text. Text messages with URL or text-link entities, as well
+as messages containing media or captions, are still forwarded.
 
 Messages and common media are forwarded to each matching route. An original
 Telegram message is deduplicated per Discord destination, including when it is

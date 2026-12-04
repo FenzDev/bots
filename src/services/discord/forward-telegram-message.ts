@@ -10,6 +10,7 @@ import { promoDiscordBot } from "../../lib/bots/discord.js";
 import { discordForwardTracks } from "../../repositories/discord_forward.repository.js";
 import { discordForwardedMessages } from "../../repositories/discord_forwarded_message.repository.js";
 import { getTelegramOriginalMessageKeys } from "./telegram-message-identity.js";
+import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
 
 type TelegramMedia = {
   fileId: string;
@@ -140,9 +141,18 @@ export async function forwardTelegramMessageToDiscord(
     return;
   }
 
-  const tracks = await discordForwardTracks.findBySource(
+  const matchingTracks = await discordForwardTracks.findBySource(
     message.chat.id,
     getThreadId(message),
+  );
+
+  if (!matchingTracks.length) {
+    return;
+  }
+
+  const isBareText = isBareTextTelegramMessage(message);
+  const tracks = matchingTracks.filter(
+    (track) => track.includeBareText !== false || !isBareText,
   );
 
   if (!tracks.length) {

@@ -21,13 +21,21 @@ export const discordForwardInputSchema = z
         [...new Set(value.slice(1, -1).split(",").filter(Boolean))],
       )
       .pipe(z.array(discordIdSchema).max(50)),
+    includeBareText: z
+      .enum(["true", "false"])
+      .default("true")
+      .transform((value) => value === "true"),
     toChannelId: discordIdSchema,
   })
   .strict();
 
 export type DiscordForwardInput = z.infer<typeof discordForwardInputSchema>;
 
-export type DiscordForwardTrack = DiscordForwardInput & {
+export type DiscordForwardTrack = Omit<
+  DiscordForwardInput,
+  "includeBareText"
+> & {
+  includeBareText?: boolean;
   _id: ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -61,6 +69,7 @@ async function set(input: DiscordForwardInput) {
     {
       $set: {
         mentions: input.mentions,
+        includeBareText: input.includeBareText,
         updatedAt: now,
       },
       $setOnInsert: {

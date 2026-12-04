@@ -12,6 +12,7 @@ const SET_FORWARD_FIELDS_HELP = [
   "`fromChatId` — Telegram chat ID to listen to",
   "`fromThreadId` — Telegram topic ID, or `null` for messages outside topics",
   "`mentions` — Optional Discord user IDs in brackets, e.g. `[123...,456...]`",
+  "`includeBareText` — `false` skips plain text without links; defaults to `true`",
   "`toChannelId` — Discord channel ID",
 ].join("\n");
 
@@ -27,7 +28,7 @@ export default async (bot: Bot) => {
       if (!result) {
         await replyToMessage(
           ctx,
-          `${error}\nUsage: /setforward fromChatId=-1001234567890 fromThreadId=null mentions=[] toChannelId=12345678901234567\n${SET_FORWARD_FIELDS_HELP}`,
+          `${error}\nUsage: /setforward fromChatId=-1001234567890 fromThreadId=null mentions=[] includeBareText=false toChannelId=12345678901234567\n${SET_FORWARD_FIELDS_HELP}`,
           { parse_mode: "Markdown" },
         );
         return next();
