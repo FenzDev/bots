@@ -1,10 +1,8 @@
 import {
-  AttachmentBuilder,
   EmbedBuilder,
   type MessageCreateOptions,
   type SendableChannels,
 } from 'discord.js';
-import type { Bot } from 'grammy';
 
 import logger from '../../lib/logger.js';
 import { promoDiscordBot } from '../../lib/bots/discord.js';
@@ -30,19 +28,12 @@ type TimetableGroupUpdate = {
     }
 );
 
-type TimetablePdf = {
-  fileId: string;
-  fileName: string;
-};
-
 type ForwardTimetableUpdateInput = {
   text: string;
   groupsUpdates: TimetableGroupUpdate[][];
   sectionDisplayShort: string;
-  pdf?: TimetablePdf;
 };
 
-const TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
 const DISCORD_MESSAGE_LIMIT = 2000;
 const DISCORD_EMBED_CHARACTER_LIMIT = 6000;
 
@@ -301,80 +292,6 @@ function splitMessage(text: string, limit: number): string[] {
   return chunks;
 }
 
-function getDiscordErrorCode(error: unknown): number | undefined {
-  if (!error || typeof error !== 'object') {
-    return undefined;
-  }
-
-  const data = error as {
-    code?: unknown;
-    rawError?: { code?: unknown };
-  };
-  const code = data.code ?? data.rawError?.code;
-  const parsedCode = Number(code);
-
-  return Number.isFinite(parsedCode) ? parsedCode : undefined;
-}
-
-function isAttachmentLimitError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-
-  const data = error as {
-    status?: unknown;
-    message?: unknown;
-  };
-  const message = typeof data.message === 'string' ? data.message : '';
-
-  return (
-    getDiscordErrorCode(error) === 40005 ||
-    Number(data.status) === 413 ||
-    /file.{0,30}(too large|exceed|limit)|request entity too large|maximum file size/i.test(
-      message,
-    )
-  );
-}
-
-async function downloadTimetablePdf(bot: Bot, fileId: string): Promise<Buffer> {
-  const file = await bot.api.getFile(fileId);
-
-  if (
-    file.file_size !== undefined &&
-    file.file_size > TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT
-  ) {
-    throw new Error(
-      `Telegram Bot API download limit exceeded (${file.file_size} bytes).`,
-    );
-  }
-
-  if (!file.file_path) {
-    throw new Error(
-      'Telegram did not provide a file path for the timetable PDF.',
-    );
-  }
-
-  const response = await fetch(
-    `https://api.telegram.org/file/bot${bot.token}/${file.file_path}`,
-  );
-
-  if (!response.ok) {
-    throw new Error(
-      `Telegram timetable PDF download failed with status ${response.status}.`,
-    );
-  }
-
-  const buffer = Buffer.from(await response.arrayBuffer());
-
-  if (buffer.length > TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT) {
-    throw new Error(
-      `Telegram timetable PDF exceeds the ${TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT} byte download limit.`,
-    );
-  }
-
-  return buffer;
-}
-
 async function resolveGroupRoleIds(
   channel: SendableChannels,
   roleNames: Set<string>,
@@ -411,7 +328,6 @@ async function resolveGroupRoleIds(
 }
 
 async function sendTimetableUpdate(
-  bot: Bot,
   channel: SendableChannels,
   input: ForwardTimetableUpdateInput,
 ): Promise<void> {
@@ -425,58 +341,25 @@ async function sendTimetableUpdate(
   const embedBatches = batchEmbeds(createTimetableEmbeds(input, sourceUrl));
   const content = [
     roleIds.map((id) => `<@&${id}>`).join(' '),
-    `🚨 لقد تم تحديث جدول توقيت 🚨!`,
-    ``,
+    `🚨 Timetable was updated 🚨!`,
+    ` `,
     sourceUrl ? `🔗source: ${sourceUrl}` : '',
   ]
     .filter(Boolean)
     .join('\n');
-  let pdfBuffer: Buffer | undefined;
-
-  if (input.pdf) {
-    try {
-      pdfBuffer = await downloadTimetablePdf(bot, input.pdf.fileId);
-    } catch (err) {
-      logger.warn(
-        { err, fileName: input.pdf.fileName },
-        'Could not download timetable PDF for Discord; forwarding the text only.',
-      );
-    }
-  }
 
   for (const [index, embedBatch] of embedBatches.entries()) {
     const payload: MessageCreateOptions = {
       content: index === 0 ? content : undefined,
       embeds: embedBatch,
       allowedMentions: { parse: [], roles: index === 0 ? roleIds : [] },
-      files:
-        index === 0 && pdfBuffer && input.pdf
-          ? [
-              new AttachmentBuilder(pdfBuffer, {
-                name: input.pdf.fileName.replace(/[\\/\r\n]/g, '_'),
-              }),
-            ]
-          : [],
     };
 
-    try {
-      await channel.send(payload);
-    } catch (err) {
-      if (index !== 0 || !pdfBuffer || !isAttachmentLimitError(err)) {
-        throw err;
-      }
-
-      logger.warn(
-        { err, fileName: input.pdf?.fileName, channelId: channel.id },
-        'Discord rejected the timetable PDF size; retrying the message without the file.',
-      );
-      await channel.send({ ...payload, files: [] });
-    }
+    await channel.send(payload);
   }
 }
 
 export async function forwardTimetableUpdateToDiscord(
-  bot: Bot,
   input: ForwardTimetableUpdateInput,
 ): Promise<void> {
   let channelId: string | undefined;
@@ -507,7 +390,7 @@ export async function forwardTimetableUpdateToDiscord(
       );
     }
 
-    await sendTimetableUpdate(bot, channel, input);
+    await sendTimetableUpdate(channel, input);
   } catch (err) {
     logger.error(
       {

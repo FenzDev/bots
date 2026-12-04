@@ -287,12 +287,11 @@ ${diffResultToText(update.section, update.groupsUpdates)}
               update.section.timetableBroadcastThreadId ?? undefined,
           },
         );
-      const forwardToDiscord = (pdf?: { fileId: string; fileName: string }) => {
-        void forwardTimetableUpdateToDiscord(timetableBot, {
+      const forwardToDiscord = () => {
+        void forwardTimetableUpdateToDiscord({
           text,
           groupsUpdates,
           sectionDisplayShort,
-          ...(pdf ? { pdf } : {}),
         });
       };
 
@@ -321,10 +320,7 @@ ${diffResultToText(update.section, update.groupsUpdates)}
           await broadcastWithoutFile(update);
         }
 
-        forwardToDiscord({
-          fileId: pdfResFile.fileId,
-          fileName: pdfResFile.fileName,
-        });
+        forwardToDiscord();
       } else {
         await broadcastWithoutFile(update);
         forwardToDiscord();

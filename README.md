@@ -187,13 +187,13 @@ Set the Discord destination from ChillBot as the superadmin:
 ```
 
 When the existing timetable check broadcasts an update to Telegram, the bot
-also sends a Discord embed for each affected group and attaches the available
-PDF. It mentions the matching `ISIL 1` or `SIQ 3` role in the message content.
+also sends a Discord embed for each affected group, with no PDF download or
+attachment; the source link is provided instead. It mentions the matching
+`ISIL 1` or `SIQ 3` role in the message content.
 A whole-section `#l3_isil` or `#l3_siq` update mentions all four roles in that
 section; it does not ping `@everyone`. The source link is clickable in the
-message and on each embed. The Discord bot needs permission to send messages
-and attach files; each role must be mentionable or the bot must have permission
-to mention everyone and roles.
+message and on each embed. The Discord bot needs permission to send messages;
+each role must be mentionable or the bot must have permission to mention roles.
 
 ## Project layout
 
