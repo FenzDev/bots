@@ -22,6 +22,7 @@ type TimetablePdf = {
 type ForwardTimetableUpdateInput = {
   text: string;
   groupsUpdates: TimetableGroupUpdate[][];
+  sectionDisplayShort: string;
   pdf?: TimetablePdf;
 };
 
@@ -37,6 +38,130 @@ function getGroupRoleName(group: string): string | null {
   const match = /^(ISIL|SIQ)\s+([1-4])$/.exec(normalized);
 
   return match ? `${match[1]} ${match[2]}` : null;
+}
+
+function escapeTelegramMarkdownV2(value: string): string {
+  const specialCharacters = new Set([
+    "_",
+    "*",
+    "[",
+    "]",
+    "(",
+    ")",
+    "~",
+    "`",
+    ">",
+    "#",
+    "+",
+    "-",
+    "=",
+    "|",
+    "{",
+    "}",
+    ".",
+    "!",
+    "\\",
+  ]);
+
+  return [...value]
+    .map((character) =>
+      specialCharacters.has(character) ? `\\${character}` : character,
+    )
+    .join("");
+}
+
+function unescapeTelegramMarkdownV2(value: string): string {
+  let result = "";
+
+  for (let index = 0; index < value.length; index++) {
+    if (value[index] === "\\" && index + 1 < value.length) {
+      result += value[++index];
+    } else {
+      result += value[index];
+    }
+  }
+
+  return result;
+}
+
+function formatTelegramMarkdownForDiscord(text: string): string {
+  const links: string[] = [];
+  const protectedText = text.replace(
+    /\[([^\]]+)\]\(([^)]+)\)/g,
+    (_match, label: string, url: string) => {
+      const index = links.push(
+        `${unescapeTelegramMarkdownV2(label)}: ${unescapeTelegramMarkdownV2(url)}`,
+      ) - 1;
+
+      return `\u0000${index}\u0000`;
+    },
+  );
+  let formattedText = "";
+
+  for (let index = 0; index < protectedText.length; index++) {
+    const character = protectedText[index];
+
+    if (character === "\\" && index + 1 < protectedText.length) {
+      formattedText += `${character}${protectedText[++index]}`;
+    } else if (character === "*" || character === "~") {
+      formattedText += `${character}${character}`;
+    } else {
+      formattedText += character;
+    }
+  }
+
+  return formattedText.replace(/\u0000(\d+)\u0000/g, (_match, index: string) =>
+    links[Number(index)] ?? "",
+  );
+}
+
+function getRoleNamesForUpdate(
+  input: ForwardTimetableUpdateInput,
+): Map<string, string[]> {
+  const isWholeSection = input.groupsUpdates.some((updates) =>
+    updates.some((update) => update.isWholeSection),
+  );
+  const tags = new Map<string, string[]>();
+
+  if (isWholeSection) {
+    const groupSources = [
+      input.sectionDisplayShort,
+      ...input.groupsUpdates.flat().map((update) => update.group),
+    ].map((value) => value.toUpperCase());
+    const families = ["ISIL", "SIQ"].filter((family) =>
+      groupSources.some((value) => value.includes(family)),
+    );
+    const wholeSectionRoleNames = families.flatMap((family) =>
+      [1, 2, 3, 4].map((number) => `${family} ${number}`),
+    );
+
+    if (wholeSectionRoleNames.length === 0) {
+      logger.warn(
+        { sectionDisplayShort: input.sectionDisplayShort },
+        "Could not determine timetable group roles for a whole-section update.",
+      );
+    } else {
+      const sectionTag = `#${input.sectionDisplayShort
+        .trim()
+        .toLowerCase()
+        .replaceAll(" ", "_")}`;
+      tags.set(sectionTag, wholeSectionRoleNames);
+    }
+  }
+
+  for (const update of input.groupsUpdates.flat()) {
+    if (update.isWholeSection) {
+      continue;
+    }
+
+    const roleName = getGroupRoleName(update.group);
+
+    if (roleName) {
+      tags.set(`#${update.group}`, [roleName]);
+    }
+  }
+
+  return tags;
 }
 
 function splitMessage(text: string, limit: number): string[] {
@@ -140,32 +265,21 @@ async function downloadTimetablePdf(
 
 async function resolveGroupRoleIds(
   channel: SendableChannels,
-  groupsUpdates: TimetableGroupUpdate[][],
-): Promise<string[]> {
+  roleNames: Set<string>,
+): Promise<Map<string, string>> {
   if (channel.isDMBased()) {
-    return [];
-  }
-
-  const roleNames = new Set(
-    groupsUpdates
-      .flat()
-      .map((update) => getGroupRoleName(update.group))
-      .filter((name): name is string => name !== null),
-  );
-
-  if (roleNames.size === 0) {
-    return [];
+    return new Map();
   }
 
   try {
     const roles = await channel.guild.roles.fetch();
-    const roleIds: string[] = [];
+    const roleIds = new Map<string, string>();
 
     for (const roleName of roleNames) {
       const role = roles.find((item) => item.name === roleName);
 
       if (role) {
-        roleIds.push(role.id);
+        roleIds.set(roleName, role.id);
       } else {
         logger.warn(
           { roleName, channelId: channel.id },
@@ -180,7 +294,7 @@ async function resolveGroupRoleIds(
       { err, channelId: channel.id },
       "Could not load Discord roles for timetable mentions.",
     );
-    return [];
+    return new Map();
   }
 }
 
@@ -189,20 +303,30 @@ async function sendTimetableUpdate(
   channel: SendableChannels,
   input: ForwardTimetableUpdateInput,
 ): Promise<void> {
-  const isWholeSection = input.groupsUpdates.some((updates) =>
-    updates.some((update) => update.isWholeSection),
-  );
-  const roleIds = isWholeSection
-    ? []
-    : await resolveGroupRoleIds(channel, input.groupsUpdates);
-  const mentionText = isWholeSection
-    ? "@everyone"
-    : roleIds.map((id) => `<@&${id}>`).join(" ");
-  const firstTextLimit =
-    DISCORD_MESSAGE_LIMIT -
-    mentionText.length -
-    (mentionText ? 1 : 0);
-  const chunks = splitMessage(input.text, firstTextLimit);
+  const tags = getRoleNamesForUpdate(input);
+  const requestedRoleNames = new Set([...tags.values()].flat());
+  const roleIdByName = await resolveGroupRoleIds(channel, requestedRoleNames);
+  let discordText = input.text;
+  const roleIds = new Set<string>();
+
+  for (const [tag, roleNames] of tags) {
+    const resolvedIds = roleNames
+      .map((roleName) => roleIdByName.get(roleName))
+      .filter((roleId): roleId is string => roleId !== undefined);
+
+    if (resolvedIds.length === 0) {
+      continue;
+    }
+
+    resolvedIds.forEach((roleId) => roleIds.add(roleId));
+    discordText = discordText.replaceAll(
+      escapeTelegramMarkdownV2(tag),
+      resolvedIds.map((roleId) => `<@&${roleId}>`).join(" "),
+    );
+  }
+
+  discordText = formatTelegramMarkdownForDiscord(discordText);
+  const chunks = splitMessage(discordText, DISCORD_MESSAGE_LIMIT);
   let pdfBuffer: Buffer | undefined;
 
   if (input.pdf) {
@@ -216,41 +340,47 @@ async function sendTimetableUpdate(
     }
   }
 
-  const allowedMentions: MessageCreateOptions["allowedMentions"] = {
-    parse: isWholeSection ? ["everyone"] : [],
-    roles: roleIds,
-  };
-  const firstMessage: MessageCreateOptions = {
-    content: [mentionText, chunks[0]].filter(Boolean).join("\n"),
-    allowedMentions,
-    files: pdfBuffer && input.pdf
-      ? [
-          new AttachmentBuilder(pdfBuffer, {
-            name: input.pdf.fileName.replace(/[\\/\r\n]/g, "_"),
-          }),
-        ]
-      : [],
-  };
+  const alreadyMentioned = new Set<string>();
 
-  try {
-    await channel.send(firstMessage);
-  } catch (err) {
-    if (!pdfBuffer || !isAttachmentLimitError(err)) {
-      throw err;
-    }
+  for (const [index, chunk] of chunks.entries()) {
+    const allowedRoleIds = [...roleIds].filter((roleId) => {
+      if (!chunk.includes(`<@&${roleId}>`) || alreadyMentioned.has(roleId)) {
+        return false;
+      }
 
-    logger.warn(
-      { err, fileName: input.pdf?.fileName, channelId: channel.id },
-      "Discord rejected the timetable PDF size; retrying the message without the file.",
-    );
-    await channel.send({ ...firstMessage, files: [] });
-  }
-
-  for (const chunk of chunks.slice(1)) {
-    await channel.send({
-      content: chunk,
-      allowedMentions: { parse: [] },
+      alreadyMentioned.add(roleId);
+      return true;
     });
+    const payload: MessageCreateOptions = {
+      content: chunk,
+      allowedMentions: { parse: [], roles: allowedRoleIds },
+      files:
+        index === 0 && pdfBuffer && input.pdf
+          ? [
+              new AttachmentBuilder(pdfBuffer, {
+                name: input.pdf.fileName.replace(/[\\/\r\n]/g, "_"),
+              }),
+            ]
+          : [],
+    };
+
+    try {
+      await channel.send(payload);
+    } catch (err) {
+      if (
+        index !== 0 ||
+        !pdfBuffer ||
+        !isAttachmentLimitError(err)
+      ) {
+        throw err;
+      }
+
+      logger.warn(
+        { err, fileName: input.pdf?.fileName, channelId: channel.id },
+        "Discord rejected the timetable PDF size; retrying the message without the file.",
+      );
+      await channel.send({ ...payload, files: [] });
+    }
   }
 }
 

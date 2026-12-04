@@ -1,48 +1,48 @@
-import cron from "node-cron";
-import logger from "../lib/logger.js";
-import { debugMode } from "../handlers/chillbot/commands/admin/dbg.handler.js";
-import { chillBot, resourcesBot, timetableBot } from "../lib/bots/index.js";
+import cron from 'node-cron';
+import logger from '../lib/logger.js';
+import { debugMode } from '../handlers/chillbot/commands/admin/dbg.handler.js';
+import { chillBot, resourcesBot, timetableBot } from '../lib/bots/index.js';
 import {
   StudySection,
   studySections,
-} from "../repositories/study_section.repository.js";
-import { downloadBuffer, downloadText } from "../utils/download.js";
-import { runtimeConfig } from "../repositories/runtime_config.repository.js";
-import { createHash } from "crypto";
+} from '../repositories/study_section.repository.js';
+import { downloadBuffer, downloadText } from '../utils/download.js';
+import { runtimeConfig } from '../repositories/runtime_config.repository.js';
+import { createHash } from 'crypto';
 import {
   TELEGRAM_TIMETABLEBOT_USERNAME,
   TIMETABLE_CHECK_SCHEDULE,
   TIMETABLE_CHECK_SETTLEMENT_DELAY,
-} from "../config/env.js";
-import { unzipHtmlFiles } from "../services/timetable/unzipHtml.js";
-import { extractTables } from "../services/timetable/extractTables.js";
-import { cleanTable } from "../services/timetable/cleanTable.js";
-import { normalizeGrid } from "../services/timetable/normalizeGrid.js";
-import { parseTableGrid } from "../services/timetable/parseTableGrid.js";
+} from '../config/env.js';
+import { unzipHtmlFiles } from '../services/timetable/unzipHtml.js';
+import { extractTables } from '../services/timetable/extractTables.js';
+import { cleanTable } from '../services/timetable/cleanTable.js';
+import { normalizeGrid } from '../services/timetable/normalizeGrid.js';
+import { parseTableGrid } from '../services/timetable/parseTableGrid.js';
 import {
   compareTables,
   SessionUpdate,
-} from "../services/timetable/compareTables.js";
-import { parseTimetableObject } from "../services/timetable/parseTimetableObject.js";
+} from '../services/timetable/compareTables.js';
+import { parseTimetableObject } from '../services/timetable/parseTimetableObject.js';
 import {
   Resource,
   resourceFiles,
   resources,
-} from "../repositories/resource.repository.js";
-import { InputFile } from "grammy";
-import { downloadDocumentAndStoreResource } from "../services/resources/download-store.js";
-import { addTextToTimetableImage } from "../services/image/addTextToTimetableImage.js";
-import { generateTimestampId } from "../utils/genid.js";
-import { WithId } from "mongodb";
-import { translateNormalizedDay } from "../services/timetable/normalizeStrings.js";
-import { forwardTimetableUpdateToDiscord } from "../services/discord/forward-timetable-update.js";
+} from '../repositories/resource.repository.js';
+import { InputFile } from 'grammy';
+import { downloadDocumentAndStoreResource } from '../services/resources/download-store.js';
+import { addTextToTimetableImage } from '../services/image/addTextToTimetableImage.js';
+import { generateTimestampId } from '../utils/genid.js';
+import { WithId } from 'mongodb';
+import { translateNormalizedDay } from '../services/timetable/normalizeStrings.js';
+import { forwardTimetableUpdateToDiscord } from '../services/discord/forward-timetable-update.js';
 
 cron.schedule(
   TIMETABLE_CHECK_SCHEDULE,
   async () => {
     if (timetableCheckRunning) {
       logger.warn(
-        "New timetable check schedule was interrupted because one is still running.",
+        'New timetable check schedule was interrupted because one is still running.',
       );
       return;
     }
@@ -50,7 +50,7 @@ cron.schedule(
       timetableCheckRunning = true;
       await checkTimetables({});
     } catch (err) {
-      logger.error(err, "Error while checking timetable updates.");
+      logger.error(err, 'Error while checking timetable updates.');
     } finally {
       timetableCheckRunning = false;
     }
@@ -68,7 +68,7 @@ type SectionUpdate = {
 };
 
 function hashText(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex");
+  return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
 async function parseTimetableZip(
@@ -80,7 +80,7 @@ async function parseTimetableZip(
   const result = [];
 
   for (const file of htmlFiles) {
-    const normalizedName = file.name.toLowerCase().replace(/\s+/g, "");
+    const normalizedName = file.name.toLowerCase().replace(/\s+/g, '');
 
     if (!(await filterPrediction(normalizedName))) {
       continue;
@@ -129,7 +129,7 @@ export async function checkTimetables({
 
   const { timetablesId } = await runtimeConfig.get();
 
-  if (!timetablesId) throw new Error("No timetable id was specified");
+  if (!timetablesId) throw new Error('No timetable id was specified');
 
   const baseUrl = `https://docs.google.com/spreadsheets/d/${timetablesId}`;
   const baseDownloadUrl = `${baseUrl}/export`;
@@ -188,7 +188,7 @@ export async function checkTimetables({
       );
 
       if (!htmlFile) {
-        throw new Error("The section name is not equivalent to any html file");
+        throw new Error('The section name is not equivalent to any html file');
       }
 
       if (!htmlFile.grid) {
@@ -219,7 +219,7 @@ export async function checkTimetables({
       const timetableB = parseTimetableObject(htmlFile.grid);
 
       if (!timetableA || !timetableB) {
-        throw new Error("Timetable grids are unparssable probally devs fault");
+        throw new Error('Timetable grids are unparssable probally devs fault');
       }
 
       // Get the diffs
@@ -229,9 +229,9 @@ export async function checkTimetables({
           timetableB,
           timetable.section.timetableSectionHeaderPatern?.toLowerCase() ??
             timetable.section.sectionLetter ??
-            "Section",
+            'Section',
           timetable.section.timetableGroupHeaderPatern?.toLowerCase() ??
-            `${timetable.section.sectionLetter ?? "G"}$`,
+            `${timetable.section.sectionLetter ?? 'G'}$`,
           timetable.section.groupsCount ?? 1,
         ),
       ).map(([_, updates]) => updates);
@@ -250,13 +250,14 @@ export async function checkTimetables({
       if (!update.groupsUpdates?.length) {
         logger.info(
           { section: update.section.name },
-          "No realistic differences in any session.",
+          'No realistic differences in any session.',
         );
         continue;
       }
 
       const groupsUpdates = update.groupsUpdates;
-      logger.info({ section: update.section.name }, "Broadcasting the update");
+      const sectionDisplayShort = update.section.displayShort ?? '';
+      logger.info({ section: update.section.name }, 'Broadcasting the update');
 
       const pdfResource = await downloadAndStoreEdtPdf(
         update.section,
@@ -274,24 +275,23 @@ ${diffResultToText(update.section, update.groupsUpdates)}
 
 [🔗source](${escapeCommonMD(sourceUrl)})`
         .trim()
-        .replace(/([`#+\-=|{}.!])/g, "\\$1");
+        .replace(/([`#+\-=|{}.!])/g, '\\$1');
 
       const broadcastWithoutFile = async (update: SectionUpdate) =>
         await timetableBot.api.sendMessage(
           update.section.timetableBroadcastChatId!,
           text,
           {
-            parse_mode: "MarkdownV2",
+            parse_mode: 'MarkdownV2',
             message_thread_id:
               update.section.timetableBroadcastThreadId ?? undefined,
           },
         );
-      const forwardToDiscord = (
-        pdf?: { fileId: string; fileName: string },
-      ) => {
+      const forwardToDiscord = (pdf?: { fileId: string; fileName: string }) => {
         void forwardTimetableUpdateToDiscord(timetableBot, {
           text,
           groupsUpdates,
+          sectionDisplayShort,
           ...(pdf ? { pdf } : {}),
         });
       };
@@ -311,8 +311,8 @@ ${diffResultToText(update.section, update.groupsUpdates)}
           update.section.timetableBroadcastChatId!,
           pdfResFile.fileId,
           {
-            caption: text.length > 1024 ? "" : text,
-            parse_mode: "MarkdownV2",
+            caption: text.length > 1024 ? '' : text,
+            parse_mode: 'MarkdownV2',
             message_thread_id:
               update.section.timetableBroadcastThreadId ?? undefined,
           },
@@ -332,7 +332,7 @@ ${diffResultToText(update.section, update.groupsUpdates)}
 
       logger.info(
         { section: update.section.name },
-        "Broadcasted and changed hash and grid for that",
+        'Broadcasted and changed hash and grid for that',
       );
     }
   }
@@ -349,7 +349,7 @@ async function checkCSV(
 
   logger.info(
     { section: section.name },
-    "Different Timetable is detected, waiting for changes to settle.",
+    'Different Timetable is detected, waiting for changes to settle.',
   );
 
   let stableHash = newHash;
@@ -368,7 +368,7 @@ async function checkCSV(
           section: section.name,
           hash: stableHash,
         },
-        "Timetable has stopped changing.",
+        'Timetable has stopped changing.',
       );
 
       return latestHash;
@@ -380,7 +380,7 @@ async function checkCSV(
         previousHash: stableHash,
         newHash: latestHash,
       },
-      "Timetable changed again while waiting, continuing debounce.",
+      'Timetable changed again while waiting, continuing debounce.',
     );
 
     return latestHash;
@@ -394,33 +394,33 @@ function diffResultToText(
   // logger.debug({ diffs, section }, "generating diff result string");
   return groupsUpdates
     .sort((a, b) =>
-      a[0].group.localeCompare(b[0].group, undefined, { sensitivity: "base" }),
+      a[0].group.localeCompare(b[0].group, undefined, { sensitivity: 'base' }),
     )
     .map((updates) => {
       const firstUpdate = updates[0];
       const whosInvolved = firstUpdate.isWholeSection
-        ? `#${section.displayShort?.toLowerCase().replaceAll(" ", "\\_")} #section`
+        ? `#${section.displayShort?.toLowerCase().replaceAll(' ', '\\_')} #section`
         : `#${escapeCommonMD(firstUpdate.group)}`;
 
       const updatesContent = updates
         .map((update) => {
           // modification update
-          if (update.type === "modify") {
+          if (update.type === 'modify') {
             const dayTime = `${update.day} ${update.startTime} ${translateNormalizedDay(update.day)}`;
 
             const content = `${
-              update.isAdd ? "➕" : update.isRemove ? "➖" : "✏"
+              update.isAdd ? '➕' : update.isRemove ? '➖' : '✏'
             } ${update.diff
               .map((diffPart) => {
                 const [prefix, suffix] =
-                  diffPart.type === "add"
-                    ? ["*__", "__*"]
-                    : diffPart.type === "remove"
-                      ? ["~", "~"]
-                      : ["", ""];
+                  diffPart.type === 'add'
+                    ? ['*__', '__*']
+                    : diffPart.type === 'remove'
+                      ? ['~', '~']
+                      : ['', ''];
                 return `${prefix}${escapeCommonMD(diffPart.text)}${suffix}`.trim();
               })
-              .join(" ")}`;
+              .join(' ')}`;
             return `> ● ${dayTime}\n> ${content}`;
           }
           // transfer update
@@ -435,24 +435,24 @@ function diffResultToText(
             return `>● ~${from}~\n> ➜ *__${to}__*\n> ${sessionTitle}`;
           }
         })
-        .join("\n>\n");
+        .join('\n>\n');
 
       return `> 🔴 ${whosInvolved}\n${updatesContent}`;
     })
-    .join("\n\n");
+    .join('\n\n');
 }
 
 function escapeCommonMD(text: string) {
-  return text.replace(/([*~_\[\]\(\)\\])/g, "\\$1");
+  return text.replace(/([*~_\[\]\(\)\\])/g, '\\$1');
 }
 
 function formatAlgiersDate(date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Algiers",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    hourCycle: "h23",
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Africa/Algiers',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    hourCycle: 'h23',
   }).formatToParts(date);
 
   const values = Object.fromEntries(
@@ -467,8 +467,8 @@ async function downloadAndStoreEdtPdf(
   baseDownloadUrl: string,
 ): Promise<Resource | undefined> {
   const timestamp = formatAlgiersDate(new Date());
-  const timestampNoSpaces = timestamp.replaceAll(" ", "");
-  const fileName = `EDT_${section.timetableSheetName?.replaceAll(" ", "") ?? section.name} (${timestampNoSpaces}).pdf`;
+  const timestampNoSpaces = timestamp.replaceAll(' ', '');
+  const fileName = `EDT_${section.timetableSheetName?.replaceAll(' ', '') ?? section.name} (${timestampNoSpaces}).pdf`;
   const resourceFileName = `edt_${timestampNoSpaces}_${generateTimestampId()}`;
   const previewImg = section.displayShort
     ? await addTextToTimetableImage(
@@ -495,7 +495,7 @@ async function downloadAndStoreEdtPdf(
       name: `res_${section.timetableSheetName}_${resourceFileName.toLowerCase()}`,
       isApproved: true,
       isMediaGroup: false,
-      type: "TIMETABLE",
+      type: 'TIMETABLE',
       displayName: fileName,
     },
     timetableBot,
