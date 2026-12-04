@@ -122,10 +122,15 @@ have permission to mention everyone and roles.
 contain only plain text. Text messages with URL or text-link entities, as well
 as messages containing media or captions, are still forwarded.
 
-Messages and common media are forwarded to each matching route. Polls are
-forwarded as a clickable link to the original Telegram message, not recreated
-as Discord polls. If Telegram does not provide a linkable chat address, the
-poll question and options are included as text instead. An original
+Messages and common media are forwarded to each matching route. Open Telegram
+polls are recreated as Discord polls and include an embed linking to the
+original Telegram message when available. Telegram's multiple-answer setting
+is preserved. The Discord poll uses the Telegram poll's remaining duration when
+available, defaults to 7 days otherwise, and is limited to Discord's 1–168
+hour range. Closed Telegram polls remain link-only embeds. Telegram quizzes are
+recreated as regular Discord polls because the correct answer may not be
+available to the bot. If a poll exceeds Discord's answer-count or answer-length
+limits, only its Telegram link (or text fallback) is forwarded. An original
 Telegram message is deduplicated per Discord destination, including when it is
 forwarded through multiple tracked Telegram chats. Telegram exposes original
 chat/message IDs for channel forwards; for some group or private forwards those

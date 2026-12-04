@@ -14,6 +14,7 @@ import { getTelegramOriginalMessageKeys } from "./telegram-message-identity.js";
 import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
 import { formatDiscordMentions } from "./format-mentions.js";
 import { createTelegramPollEmbed } from "./telegram-poll-embed.js";
+import { createDiscordPollData } from "./telegram-discord-poll.js";
 
 type TelegramMedia = {
   fileId: string;
@@ -187,9 +188,11 @@ export async function forwardTelegramMessageToDiscord(
   }
 
   const pollEmbed = createTelegramPollEmbed(message);
-  const messageText = pollEmbed ? "" : getMessageText(message);
+  const discordPoll = createDiscordPollData(message);
+  const messageText =
+    pollEmbed || discordPoll ? "" : getMessageText(message);
 
-  if (!messageText && !media && !pollEmbed) {
+  if (!messageText && !media && !pollEmbed && !discordPoll) {
     return;
   }
 
@@ -248,6 +251,7 @@ export async function forwardTelegramMessageToDiscord(
       const payload: MessageCreateOptions = {
         content: content || undefined,
         embeds: pollEmbed ? [pollEmbed] : [],
+        poll: discordPoll ?? undefined,
         allowedMentions: mentions.allowedMentions,
         files,
       };
