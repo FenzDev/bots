@@ -146,12 +146,10 @@ function formatGroupLabel(
 
 function formatSessionUpdate(update: TimetableGroupUpdate): string {
   if (update.type === 'transfer') {
-    const from = `${update.day.from} ${update.startTime.from}`;
     const to = `${update.day.to} ${update.startTime.to}`;
 
     return [
-      `~~${escapeDiscordMarkdown(from)}~~`,
-      `➡️ **__${escapeDiscordMarkdown(to)}__**`,
+      `➡️ **${escapeDiscordMarkdown(to)}**`,
       escapeDiscordMarkdown(update.sessionTitle),
     ].join('\n');
   }
@@ -174,22 +172,29 @@ function formatSessionUpdate(update: TimetableGroupUpdate): string {
   return `**${escapeDiscordMarkdown(`${update.day} ${update.startTime}`)}**\n${icon} ${diff}`;
 }
 
-function formatQuotedUpdate(
-  update: TimetableGroupUpdate,
+function formatQuotedGroupUpdate(
+  updates: TimetableGroupUpdate[],
   groupLabel: string,
   roleMentions: string[],
+  sourceUrl?: string,
 ): string {
-  const header =
+  const groupHeader =
     roleMentions.length > 0
       ? roleMentions.join(' ')
       : `**${escapeDiscordMarkdown(groupLabel)}**`;
-
-  return [
+  const timetableLabel = sourceUrl
+    ? `[Timetable](${sourceUrl})`
+    : 'Timetable';
+  const updateLines = updates.flatMap((update, index) => [
+    ...(index > 0 ? ['>'] : []),
     ...formatSessionUpdate(update)
       .split('\n')
-      .map((line, index) =>
-        index === 0 ? `> ${header} ${line}` : `> ${line}`,
-      ),
+      .map((line) => `> ${line}`),
+  ]);
+
+  return [
+    `> 🚨 ${groupHeader} ${timetableLabel} was updated!`,
+    ...updateLines,
   ].join('\n');
 }
 
@@ -276,17 +281,11 @@ async function sendTimetableUpdate(
     );
     const groupLabel = formatGroupLabel(updates[0], input.sectionDisplayShort);
 
-    return updates.map((update) =>
-      formatQuotedUpdate(update, groupLabel, roleMentions),
-    );
+    return [
+      formatQuotedGroupUpdate(updates, groupLabel, roleMentions, sourceUrl),
+    ];
   });
-  const content = [
-    `## 🚨 Timetable was updated 🚨!`,
-    ...updateBlocks,
-    sourceUrl ? `[Open timetable source](${sourceUrl})` : '',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const content = updateBlocks.join('\n\n');
   const messageChunks = splitMessage(content, DISCORD_MESSAGE_LIMIT);
   const alreadyMentioned = new Set<string>();
 
