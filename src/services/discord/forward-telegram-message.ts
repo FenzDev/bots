@@ -12,8 +12,8 @@ import { discordForwardTracks } from "../../repositories/discord_forward.reposit
 import { discordForwardedMessages } from "../../repositories/discord_forwarded_message.repository.js";
 import { getTelegramOriginalMessageKeys } from "./telegram-message-identity.js";
 import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
-import { getTelegramMessageLink } from "./telegram-message-link.js";
 import { formatDiscordMentions } from "./format-mentions.js";
+import { createTelegramPollEmbed } from "./telegram-poll-embed.js";
 
 type TelegramMedia = {
   fileId: string;
@@ -82,12 +82,6 @@ function getMessageText(message: Message): string {
     return message.caption ?? "";
   }
   if ("poll" in message && message.poll) {
-    const messageLink = getTelegramMessageLink(message);
-
-    if (messageLink) {
-      return `[Open Telegram poll](${messageLink})`;
-    }
-
     return [
       `Telegram poll: ${message.poll.question}`,
       ...message.poll.options.map((option) => `- ${option.text}`),
@@ -192,9 +186,10 @@ export async function forwardTelegramMessageToDiscord(
     }
   }
 
-  const messageText = getMessageText(message);
+  const pollEmbed = createTelegramPollEmbed(message);
+  const messageText = pollEmbed ? "" : getMessageText(message);
 
-  if (!messageText && !media) {
+  if (!messageText && !media && !pollEmbed) {
     return;
   }
 
@@ -252,6 +247,7 @@ export async function forwardTelegramMessageToDiscord(
       const content = [mentionText, forwardedText].filter(Boolean).join("\n");
       const payload: MessageCreateOptions = {
         content: content || undefined,
+        embeds: pollEmbed ? [pollEmbed] : [],
         allowedMentions: mentions.allowedMentions,
         files,
       };
