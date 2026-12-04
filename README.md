@@ -151,6 +151,10 @@ chat/message IDs for channel forwards; for some group or private forwards those
 IDs are hidden, so the service uses a best-effort fingerprint based on the
 original sender, forward date, and message content or media identity. Identical
 messages can occasionally collide in that fallback.
+Telegram media groups are buffered briefly and sent as one Discord message with
+their available attachments together. Album downloads are capped at 20 MiB in
+total to limit memory use; files that exceed the cap fall back to Telegram links
+when available. Edits to grouped albums are not currently synchronized.
 When Telegram reports an edit to a tracked source message, the corresponding
 Discord webhook message is updated in place, including its text, captions, and
 attachments. Discord does not support editing an existing poll, so poll edits

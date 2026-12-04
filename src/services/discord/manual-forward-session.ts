@@ -10,7 +10,10 @@ import {
 } from "../../repositories/discord_forward.repository.js";
 import logger from "../../lib/logger.js";
 import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
-import { forwardTelegramMessageToDiscord } from "./forward-telegram-message.js";
+import {
+  forwardTelegramMediaGroupToDiscord,
+  forwardTelegramMessageToDiscord,
+} from "./forward-telegram-message.js";
 
 export const manualForwardInputSchema = z
   .object({
@@ -188,21 +191,45 @@ export async function processManualForwardSession(
   let skipped = 0;
 
   try {
+    const processedMediaGroups = new Set<string>();
+
     for (const message of session.messages) {
+      const mediaGroupId = message.media_group_id;
+
+      if (mediaGroupId && processedMediaGroups.has(mediaGroupId)) {
+        continue;
+      }
+
+      const groupMessages = mediaGroupId
+        ? session.messages.filter(
+            (item) => item.media_group_id === mediaGroupId,
+          )
+        : [message];
+
+      if (mediaGroupId) {
+        processedMediaGroups.add(mediaGroupId);
+      }
+
       try {
-        const wasForwarded = await forwardTelegramMessageToDiscord(
-          bot,
-          message,
-          session.config,
-        );
+        const wasForwarded = mediaGroupId
+          ? await forwardTelegramMediaGroupToDiscord(
+              bot,
+              groupMessages,
+              session.config,
+            )
+          : await forwardTelegramMessageToDiscord(
+              bot,
+              message,
+              session.config,
+            );
 
         if (wasForwarded) {
-          forwarded++;
+          forwarded += groupMessages.length;
         } else {
-          skipped++;
+          skipped += groupMessages.length;
         }
       } catch (err) {
-        failed++;
+        failed += groupMessages.length;
         logger.error(
           {
             err,

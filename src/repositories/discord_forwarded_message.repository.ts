@@ -15,12 +15,14 @@ type ForwardedMessage = ForwardedMessageKey & {
   sourceChatId?: number;
   mentionIds?: string[];
   isManual?: boolean;
+  mediaGroupId?: string;
 };
 
 type ForwardedMessageDetails = {
   sourceChatId: number;
   mentionIds: string[];
   isManual: boolean;
+  mediaGroupId?: string;
 };
 
 function identityFilter(key: ForwardedMessageKey) {

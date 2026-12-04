@@ -31,6 +31,8 @@ type TelegramMedia = {
 };
 
 const TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
+const TELEGRAM_MEDIA_GROUP_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
+const TELEGRAM_MEDIA_GROUP_DEBOUNCE_MS = 1000;
 
 export type ManualDiscordForwardTarget = {
   asChatId: number;
@@ -55,6 +57,15 @@ type BuiltForwardPayload = {
   mentionText: string;
   messageText: string;
 };
+
+type PendingMediaGroup = {
+  bot: Bot;
+  messages: Map<number, Message>;
+  manualTarget?: ManualDiscordForwardTarget;
+  timer?: NodeJS.Timeout;
+};
+
+const pendingMediaGroups = new Map<string, PendingMediaGroup>();
 
 function getTelegramMedia(message: Message): TelegramMedia | null {
   if ("photo" in message && message.photo) {
@@ -140,15 +151,13 @@ function getMessageText(message: Message): string {
 async function downloadTelegramMedia(
   bot: Bot,
   media: TelegramMedia,
+  maxBytes = TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT,
 ): Promise<Buffer> {
   const file = await bot.api.getFile(media.fileId);
 
-  if (
-    file.file_size !== undefined &&
-    file.file_size > TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT
-  ) {
+  if (file.file_size !== undefined && file.file_size > maxBytes) {
     throw new Error(
-      `Telegram Bot API download limit exceeded (${file.file_size} bytes).`,
+      `Telegram Bot API download limit exceeded (${file.file_size} bytes; limit ${maxBytes}).`,
     );
   }
 
@@ -166,7 +175,15 @@ async function downloadTelegramMedia(
     );
   }
 
-  return Buffer.from(await response.arrayBuffer());
+  const buffer = Buffer.from(await response.arrayBuffer());
+
+  if (buffer.length > maxBytes) {
+    throw new Error(
+      `Telegram file exceeds the ${maxBytes} byte download limit.`,
+    );
+  }
+
+  return buffer;
 }
 
 function isDiscordAttachmentSizeError(error: unknown): boolean {
@@ -233,6 +250,7 @@ function getMediaFallbackDescription(message: Message): string {
 async function prepareTelegramMessage(
   bot: Bot,
   message: Message,
+  mediaDownloadLimit = TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT,
 ): Promise<PreparedTelegramMessage> {
   const media = getTelegramMedia(message);
   let mediaBuffer: Buffer | undefined;
@@ -240,7 +258,11 @@ async function prepareTelegramMessage(
 
   if (media) {
     try {
-      mediaBuffer = await downloadTelegramMedia(bot, media);
+      mediaBuffer = await downloadTelegramMedia(
+        bot,
+        media,
+        mediaDownloadLimit,
+      );
     } catch (err) {
       mediaDownloadFailed = true;
       logger.warn(
@@ -265,10 +287,10 @@ async function prepareTelegramMessage(
 }
 
 function createForwardPayload(
-  message: Message,
+  messages: Message[],
   channel: SendableChannels,
   mentionIds: string[],
-  prepared: PreparedTelegramMessage,
+  preparedMessages: PreparedTelegramMessage[],
   isManual: boolean,
 ): BuiltForwardPayload {
   const guildRoleIds = channel.isDMBased()
@@ -277,12 +299,18 @@ function createForwardPayload(
   const mentions = formatDiscordMentions(mentionIds, guildRoleIds);
   const mentionText = mentions.text;
   const files: AttachmentBuilder[] = [];
-  const mediaFallbackText =
-    prepared.media && prepared.mediaDownloadFailed
-      ? prepared.telegramMessageLink && !isManual
+  const mediaFallbackText = preparedMessages
+    .map((prepared) => {
+      if (!prepared.media || !prepared.mediaDownloadFailed) {
+        return "";
+      }
+
+      return prepared.telegramMessageLink && !isManual
         ? `[${prepared.mediaDescription} could not be attached; open it in Telegram.](${prepared.telegramMessageLink})`
-        : `${prepared.mediaDescription} could not be attached, and no direct Telegram message link is available.`
-      : "";
+        : `${prepared.mediaDescription} could not be attached, and no direct Telegram message link is available.`;
+    })
+    .filter(Boolean)
+    .join("\n");
   const availableTextLength =
     2000 -
     mentionText.length -
@@ -290,26 +318,42 @@ function createForwardPayload(
     mediaFallbackText.length -
     (mediaFallbackText ? 1 : 0);
 
-  if (prepared.media && prepared.mediaBuffer) {
-    files.push(
-      new AttachmentBuilder(prepared.mediaBuffer, {
-        name: prepared.media.fileName.replace(/[\\/\r\n]/g, "_"),
-      }),
-    );
+  for (const prepared of preparedMessages) {
+    if (prepared.media && prepared.mediaBuffer) {
+      files.push(
+        new AttachmentBuilder(prepared.mediaBuffer, {
+          name: prepared.media.fileName.replace(/[\\/\r\n]/g, "_"),
+        }),
+      );
+    }
   }
 
-  const pollEmbed = isManual ? null : prepared.pollEmbed;
+  const pollEmbed =
+    messages.length === 1 && !isManual
+      ? preparedMessages[0].pollEmbed
+      : null;
+  const hasDiscordPoll =
+    messages.length === 1 && preparedMessages[0].discordPoll;
   const messageText =
-    pollEmbed || prepared.discordPoll ? "" : prepared.messageText;
+    pollEmbed || hasDiscordPoll
+      ? ""
+      : preparedMessages.map((prepared) => prepared.messageText).filter(Boolean).join("\n");
   let forwardedText = messageText;
 
   if (messageText.length > availableTextLength) {
-    files.push(
-      new AttachmentBuilder(Buffer.from(messageText), {
-        name: `telegram-message-${message.message_id}.txt`,
-      }),
-    );
-    forwardedText = "Full Telegram message text is attached.";
+    if (files.length < 10) {
+      files.push(
+        new AttachmentBuilder(Buffer.from(messageText), {
+          name: `telegram-message-${messages[0].message_id}.txt`,
+        }),
+      );
+      forwardedText = "Full Telegram message text is attached.";
+    } else {
+      forwardedText = `${messageText.slice(
+        0,
+        Math.max(0, availableTextLength - 3),
+      )}...`;
+    }
   }
 
   const content = [mentionText, forwardedText, mediaFallbackText]
@@ -320,13 +364,52 @@ function createForwardPayload(
     payload: {
       content: content || undefined,
       embeds: pollEmbed ? [pollEmbed] : [],
-      poll: prepared.discordPoll ?? undefined,
+      poll: hasDiscordPoll ? preparedMessages[0].discordPoll ?? undefined : undefined,
       allowedMentions: mentions.allowedMentions,
       files,
     },
     mentionText,
     messageText,
   };
+}
+
+function createMediaGroupAttachmentFallbackContent(
+  mentionText: string,
+  messageText: string,
+  messages: Message[],
+  isManual: boolean,
+): string {
+  const fileNotices = messages.flatMap((message) => {
+    const media = getTelegramMedia(message);
+
+    if (!media) {
+      return [];
+    }
+
+    const description = getMediaFallbackDescription(message);
+    const messageLink = isManual ? null : getTelegramMessageLink(message);
+
+    return [
+      messageLink
+        ? `[${description} could not be attached; open it in Telegram.](${messageLink})`
+        : `${description} could not be attached, and no direct Telegram message link is available.`,
+    ];
+  });
+  const fixedContent = [mentionText, ...fileNotices]
+    .filter(Boolean)
+    .join("\n");
+  const availableTextLength = Math.max(
+    0,
+    2000 - fixedContent.length - (messageText ? 1 : 0),
+  );
+  const visibleMessageText =
+    messageText.length > availableTextLength && availableTextLength > 3
+      ? `${messageText.slice(0, availableTextLength - 3)}...`
+      : messageText.slice(0, availableTextLength);
+
+  return [mentionText, visibleMessageText, ...fileNotices]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function createForwardEditPayload(
@@ -347,6 +430,66 @@ function getThreadId(message: Message): number | null {
     : null;
 }
 
+function queueTelegramMediaGroup(
+  bot: Bot,
+  message: Message,
+  manualTarget?: ManualDiscordForwardTarget,
+): Promise<boolean> {
+  const mediaGroupId = message.media_group_id;
+
+  if (!mediaGroupId) {
+    return forwardTelegramMessagesToDiscord(bot, [message], manualTarget);
+  }
+
+  const key = [
+    bot.token,
+    message.chat.id,
+    getThreadId(message) ?? "",
+    mediaGroupId,
+    manualTarget?.toChannelId ?? "",
+    manualTarget?.asChatId ?? "",
+  ].join(":");
+  let pending = pendingMediaGroups.get(key);
+
+  if (!pending) {
+    pending = {
+      bot,
+      messages: new Map(),
+      manualTarget,
+    };
+    pendingMediaGroups.set(key, pending);
+  } else if (pending.timer) {
+    clearTimeout(pending.timer);
+  }
+
+  const group = pending;
+  group.messages.set(message.message_id, message);
+  group.timer = setTimeout(() => {
+    pendingMediaGroups.delete(key);
+    const groupMessages = [...group.messages.values()].sort(
+      (left, right) => left.message_id - right.message_id,
+    );
+
+    void forwardTelegramMessagesToDiscord(
+      group.bot,
+      groupMessages,
+      group.manualTarget,
+    )
+      .catch((err) => {
+        logger.error(
+          {
+            err,
+            chatId: message.chat.id,
+            mediaGroupId,
+          },
+          "Failed to forward Telegram media group to Discord.",
+        );
+      });
+  }, TELEGRAM_MEDIA_GROUP_DEBOUNCE_MS);
+
+  return Promise.resolve(true);
+}
+
 export async function initializeDiscordForwarding() {
   await Promise.all([
     discordForwardTracks.ensureIndexes(),
@@ -355,11 +498,17 @@ export async function initializeDiscordForwarding() {
   ]);
 }
 
-export async function forwardTelegramMessageToDiscord(
+async function forwardTelegramMessagesToDiscord(
   bot: Bot,
-  message: Message,
+  messages: Message[],
   manualTarget?: ManualDiscordForwardTarget,
 ): Promise<boolean> {
+  const message = messages[0];
+
+  if (!message) {
+    return false;
+  }
+
   if (!promoDiscordBot.isReady()) {
     if (NODE_ENV === "development") {
       return false;
@@ -368,7 +517,7 @@ export async function forwardTelegramMessageToDiscord(
     throw new Error("Discord promo bot is not ready to forward Telegram messages.");
   }
 
-  if (message.from?.is_bot) {
+  if (messages.some((item) => item.from?.is_bot)) {
     return false;
   }
 
@@ -398,18 +547,40 @@ export async function forwardTelegramMessageToDiscord(
     return false;
   }
 
-  const prepared = await prepareTelegramMessage(bot, message);
+  const preparedMessages: PreparedTelegramMessage[] = [];
+  let remainingMediaBytes =
+    messages.length > 1
+      ? TELEGRAM_MEDIA_GROUP_DOWNLOAD_LIMIT
+      : TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT;
+
+  for (const item of messages) {
+    const prepared = await prepareTelegramMessage(
+      bot,
+      item,
+      remainingMediaBytes,
+    );
+    preparedMessages.push(prepared);
+
+    if (prepared.mediaBuffer && messages.length > 1) {
+      remainingMediaBytes -= prepared.mediaBuffer.length;
+    }
+  }
 
   if (
-    !prepared.messageText &&
-    !prepared.media &&
-    !prepared.pollEmbed &&
-    !prepared.discordPoll
+    preparedMessages.every(
+      (prepared) =>
+        !prepared.messageText &&
+        !prepared.media &&
+        !prepared.pollEmbed &&
+        !prepared.discordPoll,
+    )
   ) {
     return false;
   }
 
-  const identityKeys = getTelegramOriginalMessageKeys(message);
+  const identityKeys = [
+    ...new Set(messages.flatMap(getTelegramOriginalMessageKeys)),
+  ];
   const sourceChatId = manualTarget?.asChatId ?? message.chat.id;
   let anySent = false;
 
@@ -447,10 +618,10 @@ export async function forwardTelegramMessageToDiscord(
         sourceChatId,
       );
       const { payload, mentionText, messageText } = createForwardPayload(
-        message,
+        messages,
         channel,
         track.mentions,
-        prepared,
+        preparedMessages,
         manualTarget !== undefined,
       );
 
@@ -459,7 +630,10 @@ export async function forwardTelegramMessageToDiscord(
       try {
         sentMessage = await webhook.send(payload);
       } catch (err) {
-        if (!prepared.mediaBuffer || !isDiscordAttachmentSizeError(err)) {
+        if (
+          !preparedMessages.some((prepared) => prepared.mediaBuffer) ||
+          !isDiscordAttachmentSizeError(err)
+        ) {
           throw err;
         }
 
@@ -473,11 +647,11 @@ export async function forwardTelegramMessageToDiscord(
           "Discord rejected the Telegram attachment size; retrying with a Telegram link.",
         );
 
-        const fallbackContent = createAttachmentFallbackContent(
+        const fallbackContent = createMediaGroupAttachmentFallbackContent(
           mentionText,
           messageText,
-          manualTarget ? null : getTelegramMessageLink(message),
-          prepared.mediaDescription,
+          messages,
+          manualTarget !== undefined,
         );
 
         sentMessage = await webhook.send({
@@ -495,6 +669,9 @@ export async function forwardTelegramMessageToDiscord(
           sourceChatId,
           mentionIds: track.mentions,
           isManual: manualTarget !== undefined,
+          ...(messages.length > 1 && message.media_group_id
+            ? { mediaGroupId: message.media_group_id }
+            : {}),
         },
       );
       anySent = true;
@@ -527,6 +704,26 @@ export async function forwardTelegramMessageToDiscord(
   return anySent;
 }
 
+export async function forwardTelegramMessageToDiscord(
+  bot: Bot,
+  message: Message,
+  manualTarget?: ManualDiscordForwardTarget,
+): Promise<boolean> {
+  if (!message.media_group_id) {
+    return forwardTelegramMessagesToDiscord(bot, [message], manualTarget);
+  }
+
+  return queueTelegramMediaGroup(bot, message, manualTarget);
+}
+
+export async function forwardTelegramMediaGroupToDiscord(
+  bot: Bot,
+  messages: Message[],
+  manualTarget?: ManualDiscordForwardTarget,
+): Promise<boolean> {
+  return forwardTelegramMessagesToDiscord(bot, messages, manualTarget);
+}
+
 export async function updateForwardedTelegramMessageInDiscord(
   bot: Bot,
   message: Message,
@@ -551,6 +748,30 @@ export async function updateForwardedTelegramMessageInDiscord(
     return false;
   }
 
+  const editableMessages = forwardedMessages.filter((forwarded) => {
+    if (
+      message.media_group_id &&
+      forwarded.mediaGroupId === message.media_group_id
+    ) {
+      logger.warn(
+        {
+          chatId: message.chat.id,
+          messageId: message.message_id,
+          mediaGroupId: message.media_group_id,
+          toChannelId: forwarded.toChannelId,
+        },
+        "Skipping edit of a forwarded media group because the full Telegram group is unavailable.",
+      );
+      return false;
+    }
+
+    return true;
+  });
+
+  if (editableMessages.length === 0) {
+    return false;
+  }
+
   const tracks = await discordForwardTracks.findBySource(
     message.chat.id,
     getThreadId(message),
@@ -558,7 +779,7 @@ export async function updateForwardedTelegramMessageInDiscord(
   const prepared = await prepareTelegramMessage(bot, message);
   let anyUpdated = false;
 
-  for (const forwarded of forwardedMessages) {
+  for (const forwarded of editableMessages) {
     if (!forwarded.discordMessageId) {
       continue;
     }
@@ -592,10 +813,10 @@ export async function updateForwardedTelegramMessageInDiscord(
       const mentionIds = forwarded.mentionIds ?? currentTrack?.mentions ?? [];
       const isManual = forwarded.isManual ?? false;
       const { payload, mentionText, messageText } = createForwardPayload(
-        message,
+        [message],
         channel,
         mentionIds,
-        prepared,
+        [prepared],
         isManual,
       );
       let editPayload = createForwardEditPayload(payload);
