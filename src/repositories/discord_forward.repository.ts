@@ -3,7 +3,16 @@ import { z } from "zod";
 
 import { db } from "../lib/mongodb.js";
 
-const discordIdSchema = z.string().regex(/^\d{17,20}$/);
+export const discordIdSchema = z.string().regex(/^\d{17,20}$/);
+
+export const discordForwardMentionsSchema = z
+  .string()
+  .regex(/^\[(?:\d{17,20}(?:,\d{17,20})*)?\]$/)
+  .default("[]")
+  .transform((value) =>
+    [...new Set(value.slice(1, -1).split(",").filter(Boolean))],
+  )
+  .pipe(z.array(discordIdSchema).max(50));
 
 export const discordForwardInputSchema = z
   .object({
@@ -13,14 +22,7 @@ export const discordForwardInputSchema = z
         z.literal("null").transform(() => null),
         z.coerce.number().int().nonnegative().transform((id) => id || null),
       ]),
-    mentions: z
-      .string()
-      .regex(/^\[(?:\d{17,20}(?:,\d{17,20})*)?\]$/)
-      .default("[]")
-      .transform((value) =>
-        [...new Set(value.slice(1, -1).split(",").filter(Boolean))],
-      )
-      .pipe(z.array(discordIdSchema).max(50)),
+    mentions: discordForwardMentionsSchema,
     includeBareText: z
       .enum(["true", "false"])
       .default("true")

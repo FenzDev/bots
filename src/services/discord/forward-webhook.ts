@@ -35,7 +35,7 @@ function getDisplayName(chat: Chat | ChatFullInfo): string {
     return chat.username;
   }
 
-  return `Telegram chat`;
+  return `Telegram chat ${chat.id}`;
 }
 
 async function downloadTelegramAvatar(
@@ -79,12 +79,16 @@ async function downloadTelegramAvatar(
 async function getTelegramChatProfile(
   bot: Bot,
   chat: Message['chat'],
+  sourceChatId: number,
 ): Promise<TelegramChatProfile> {
-  let displayName = getDisplayName(chat);
+  let displayName =
+    sourceChatId === chat.id
+      ? getDisplayName(chat)
+      : `Telegram chat ${sourceChatId}`;
   let avatar: Buffer | undefined;
 
   try {
-    const fullChat = await bot.api.getChat(chat.id);
+    const fullChat = await bot.api.getChat(sourceChatId);
     displayName = getDisplayName(fullChat);
 
     if (fullChat.photo?.small_file_id) {
@@ -95,15 +99,15 @@ async function getTelegramChatProfile(
         );
       } catch (err) {
         logger.warn(
-          { err, chatId: chat.id },
+          { err, chatId: sourceChatId },
           'Could not load Telegram chat avatar; creating webhook without one.',
         );
       }
     }
   } catch (err) {
     logger.warn(
-      { err, chatId: chat.id },
-      'Could not load Telegram chat profile; using message chat details.',
+      { err, chatId: sourceChatId },
+      'Could not load Telegram chat profile; using the chat ID as its display name.',
     );
   }
 
@@ -124,14 +128,15 @@ async function createForwardWebhook(
   bot: Bot,
   channel: ForwardableChannel,
   sourceChat: Message['chat'],
+  sourceChatId: number,
 ): Promise<WebhookClient> {
-  const existing = await discordForwardWebhooks.find(sourceChat.id, channel.id);
+  const existing = await discordForwardWebhooks.find(sourceChatId, channel.id);
 
   if (existing) {
     return createWebhookClient(existing.webhookId, existing.encryptedToken);
   }
 
-  const profile = await getTelegramChatProfile(bot, sourceChat);
+  const profile = await getTelegramChatProfile(bot, sourceChat, sourceChatId);
   const webhook = await channel.createWebhook({
     name: `${profile.displayName} [Forwarded]`.slice(0, 80),
     ...(profile.avatar ? { avatar: profile.avatar } : {}),
@@ -146,7 +151,7 @@ async function createForwardWebhook(
   }
 
   const record = {
-    fromChatId: sourceChat.id,
+    fromChatId: sourceChatId,
     toChannelId: channel.id,
     webhookId: webhook.id,
     encryptedToken: encryptWebhookToken(webhook.token),
@@ -172,7 +177,7 @@ async function createForwardWebhook(
       throw err;
     }
 
-    const winner = await discordForwardWebhooks.find(sourceChat.id, channel.id);
+    const winner = await discordForwardWebhooks.find(sourceChatId, channel.id);
 
     if (!winner) {
       throw err;
@@ -186,15 +191,16 @@ export async function getTelegramForwardWebhook(
   bot: Bot,
   channel: ForwardableChannel,
   sourceChat: Message['chat'],
+  sourceChatId = sourceChat.id,
 ): Promise<WebhookClient> {
-  const key = `${sourceChat.id}:${channel.id}`;
+  const key = `${sourceChatId}:${channel.id}`;
   const pending = pendingWebhooks.get(key);
 
   if (pending) {
     return pending;
   }
 
-  const creation = createForwardWebhook(bot, channel, sourceChat);
+  const creation = createForwardWebhook(bot, channel, sourceChat, sourceChatId);
   pendingWebhooks.set(key, creation);
 
   try {

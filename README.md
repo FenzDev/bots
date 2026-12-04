@@ -157,6 +157,27 @@ tokens are encrypted in MongoDB using `DISCORD_WEBHOOK_ENCRYPTION_KEY`; the key
 must remain stable to keep existing forwarding webhooks usable. The Telegram
 chat name and avatar are read when its webhook is first created.
 
+### Manually backfill forwarded messages
+
+To relay older messages that Telegram will no longer deliver as bot updates,
+start a session in a private ChillBot chat:
+
+```text
+/startmanualforward asChatId=-1001234567890 mentions=[] includeBareText=false toChannelId=12345678901234567
+```
+
+Then manually forward the old messages to that ChillBot chat and finish with
+`/endmanualforward`. `asChatId` selects the Telegram chat whose name and photo
+are used for the Discord webhook; ChillBot must be able to retrieve that chat's
+profile. The selected mentions and `includeBareText` setting apply to the
+whole batch. Messages are sent to Discord sequentially, and ChillBot reports
+the number forwarded, skipped, and failed.
+
+This collection is held only in memory and is limited to 2000 messages per
+batch. Restarting or replacing the service loses an active collection or
+interrupts an active batch. Keep batches small on Render's free tier; use a
+persistent queue if you need restart-safe backfills.
+
 ## Project layout
 
 - `src/handlers/` — Telegram bot commands and update handlers; `shared/` handlers

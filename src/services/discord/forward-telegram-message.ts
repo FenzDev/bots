@@ -29,6 +29,13 @@ type TelegramMedia = {
 
 const TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
 
+export type ManualDiscordForwardTarget = {
+  asChatId: number;
+  mentions: string[];
+  includeBareText: boolean;
+  toChannelId: string;
+};
+
 function getTelegramMedia(message: Message): TelegramMedia | null {
   if ("photo" in message && message.photo) {
     const photo = message.photo.at(-1);
@@ -174,7 +181,7 @@ function createAttachmentFallbackContent(
 ): string {
   const fileNotice = messageLink
     ? `[${mediaDescription} could not be attached; open it in Telegram.](${messageLink})`
-    : `${mediaDescription} could not be attached, and Telegram does not provide a direct link for this chat.`;
+    : `${mediaDescription} could not be attached, and no direct Telegram message link is available.`;
   const fixedContent = [mentionText, fileNotice].filter(Boolean).join("\n");
   const availableTextLength = Math.max(
     0,
@@ -220,26 +227,35 @@ export async function initializeDiscordForwarding() {
 export async function forwardTelegramMessageToDiscord(
   bot: Bot,
   message: Message,
-) {
+  manualTarget?: ManualDiscordForwardTarget,
+): Promise<boolean> {
   if (!promoDiscordBot.isReady()) {
     if (NODE_ENV === "development") {
-      return;
+      return false;
     }
 
     throw new Error("Discord promo bot is not ready to forward Telegram messages.");
   }
 
   if (message.from?.is_bot) {
-    return;
+    return false;
   }
 
-  const matchingTracks = await discordForwardTracks.findBySource(
-    message.chat.id,
-    getThreadId(message),
-  );
+  const matchingTracks = manualTarget
+    ? [
+        {
+          toChannelId: manualTarget.toChannelId,
+          mentions: manualTarget.mentions,
+          includeBareText: manualTarget.includeBareText,
+        },
+      ]
+    : await discordForwardTracks.findBySource(
+        message.chat.id,
+        getThreadId(message),
+      );
 
   if (!matchingTracks.length) {
-    return;
+    return false;
   }
 
   const isBareText = isBareTextTelegramMessage(message);
@@ -248,7 +264,7 @@ export async function forwardTelegramMessageToDiscord(
   );
 
   if (!tracks.length) {
-    return;
+    return false;
   }
 
   const media = getTelegramMedia(message);
@@ -267,19 +283,21 @@ export async function forwardTelegramMessageToDiscord(
     }
   }
 
-  const pollEmbed = createTelegramPollEmbed(message);
+  const pollEmbed = manualTarget ? null : createTelegramPollEmbed(message);
   const discordPoll = createDiscordPollData(message);
   const messageText = pollEmbed || discordPoll ? "" : getMessageText(message);
   const mediaDescription = getMediaFallbackDescription(message);
-  const telegramMessageLink = mediaDownloadFailed
+  const telegramMessageLink = mediaDownloadFailed && !manualTarget
     ? getTelegramMessageLink(message)
     : null;
 
   if (!messageText && !media && !pollEmbed && !discordPoll) {
-    return;
+    return false;
   }
 
   const identityKeys = getTelegramOriginalMessageKeys(message);
+  const sourceChatId = manualTarget?.asChatId ?? message.chat.id;
+  let anySent = false;
 
   for (const track of tracks) {
     const key = {
@@ -312,6 +330,7 @@ export async function forwardTelegramMessageToDiscord(
         bot,
         channel,
         message.chat,
+        sourceChatId,
       );
       const guildRoleIds = channel.isDMBased()
         ? new Set<string>()
@@ -323,7 +342,7 @@ export async function forwardTelegramMessageToDiscord(
         media && mediaDownloadFailed
           ? telegramMessageLink
             ? `[${mediaDescription} could not be attached; open it in Telegram.](${telegramMessageLink})`
-            : `${mediaDescription} could not be attached, and Telegram does not provide a direct link for this chat.`
+            : `${mediaDescription} could not be attached, and no direct Telegram message link is available.`
           : "";
       const availableTextLength =
         2000 -
@@ -384,7 +403,7 @@ export async function forwardTelegramMessageToDiscord(
         const fallbackContent = createAttachmentFallbackContent(
           mentionText,
           messageText,
-          getTelegramMessageLink(message),
+          manualTarget ? null : getTelegramMessageLink(message),
           mediaDescription,
         );
 
@@ -400,6 +419,7 @@ export async function forwardTelegramMessageToDiscord(
         reservedAt,
         sentMessage.id,
       );
+      anySent = true;
     } catch (err) {
       try {
         await discordForwardedMessages.release(key, reservedAt);
@@ -419,6 +439,12 @@ export async function forwardTelegramMessageToDiscord(
         },
         "Failed to forward Telegram message to Discord.",
       );
+
+      if (manualTarget) {
+        throw err;
+      }
     }
   }
+
+  return anySent;
 }
