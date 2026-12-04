@@ -1,6 +1,6 @@
 import {
   AttachmentBuilder,
-  type MessageCreateOptions,
+  type WebhookMessageCreateOptions,
 } from "discord.js";
 import type { Bot } from "grammy";
 import type { Message } from "grammy/types";
@@ -10,12 +10,17 @@ import logger from "../../lib/logger.js";
 import { promoDiscordBot } from "../../lib/bots/discord.js";
 import { discordForwardTracks } from "../../repositories/discord_forward.repository.js";
 import { discordForwardedMessages } from "../../repositories/discord_forwarded_message.repository.js";
+import { discordForwardWebhooks } from "../../repositories/discord_forward_webhook.repository.js";
 import { getTelegramOriginalMessageKeys } from "./telegram-message-identity.js";
 import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
 import { formatDiscordMentions } from "./format-mentions.js";
 import { createTelegramPollEmbed } from "./telegram-poll-embed.js";
 import { createDiscordPollData } from "./telegram-discord-poll.js";
 import { getTelegramMessageLink } from "./telegram-message-link.js";
+import {
+  getTelegramForwardWebhook,
+  isForwardWebhookChannel,
+} from "./forward-webhook.js";
 
 type TelegramMedia = {
   fileId: string;
@@ -208,6 +213,7 @@ export async function initializeDiscordForwarding() {
   await Promise.all([
     discordForwardTracks.ensureIndexes(),
     discordForwardedMessages.ensureIndexes(),
+    discordForwardWebhooks.ensureIndexes(),
   ]);
 }
 
@@ -296,6 +302,17 @@ export async function forwardTelegramMessageToDiscord(
         );
       }
 
+      if (!isForwardWebhookChannel(channel)) {
+        throw new Error(
+          `Discord channel ${track.toChannelId} cannot host forwarding webhooks.`,
+        );
+      }
+
+      const webhook = await getTelegramForwardWebhook(
+        bot,
+        channel,
+        message.chat,
+      );
       const guildRoleIds = channel.isDMBased()
         ? new Set<string>()
         : new Set(channel.guild.roles.cache.keys());
@@ -337,7 +354,7 @@ export async function forwardTelegramMessageToDiscord(
       const content = [mentionText, forwardedText, mediaFallbackText]
         .filter(Boolean)
         .join("\n");
-      const payload: MessageCreateOptions = {
+      const payload: WebhookMessageCreateOptions = {
         content: content || undefined,
         embeds: pollEmbed ? [pollEmbed] : [],
         poll: discordPoll ?? undefined,
@@ -348,7 +365,7 @@ export async function forwardTelegramMessageToDiscord(
       let sentMessage;
 
       try {
-        sentMessage = await channel.send(payload);
+        sentMessage = await webhook.send(payload);
       } catch (err) {
         if (!mediaBuffer || !isDiscordAttachmentSizeError(err)) {
           throw err;
@@ -371,7 +388,7 @@ export async function forwardTelegramMessageToDiscord(
           mediaDescription,
         );
 
-        sentMessage = await channel.send({
+        sentMessage = await webhook.send({
           ...payload,
           content: fallbackContent || undefined,
           files: [],

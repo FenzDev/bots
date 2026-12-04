@@ -42,6 +42,12 @@ values in `.env` before starting the service. The Discord token and guild ID
 may be left blank in development. Keep real credentials private and do not
 commit `.env`.
 
+When enabling the Discord bot, set `DISCORD_WEBHOOK_ENCRYPTION_KEY` to a
+random 32-byte key encoded as 64 hexadecimal characters. Generate one with
+`node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+Keep the key backed up and unchanged: webhook tokens stored in MongoDB cannot
+be decrypted after the key is lost or rotated.
+
 The development and production scripts set `NODE_ENV` automatically. `PORT`
 defaults to `3000`; all other variables below must be configured.
 
@@ -52,6 +58,7 @@ defaults to `3000`; all other variables below must be configured.
 | `TELEGRAM_WEBHOOK_SECRET` | Secret used to verify Telegram webhook requests. |
 | `TELEGRAM_SUPERADMIN_ID`, `TELEGRAM_SUPERADMIN_USERNAME` | Superadmin identity for administrative commands. |
 | `DISCORD_PROMO_BOT_TOKEN` | Token for `promoDiscordBot`; required in production, optional in development. |
+| `DISCORD_WEBHOOK_ENCRYPTION_KEY` | 32-byte hex key used to encrypt forwarding webhook tokens in MongoDB; required when the Discord bot token is set. |
 | `DISCORD_PROMO_GUILD_ID` | Optional guild ID for immediate, server-specific slash-command registration. Omit to register commands globally. |
 | `MONGODB_URI`, `DB_MAX_HISTORY_MESSAGES` | MongoDB connection and Telegram message-history limit. |
 | `GOOGLE_AI_API_KEY` | Google AI access for ChillBot. |
@@ -100,7 +107,10 @@ deployment accepts requests on `PORT`.
 ## Forward Telegram messages to Discord
 
 1. Add the Discord bot to the target server and grant it **View Channel**,
-   **Send Messages**, and **Attach Files** permissions.
+   **Manage Webhooks**, **Send Messages**, and **Attach Files** permissions.
+   Forwarded messages are sent through a webhook named
+   `Forwarded from [Telegram chat name]`, using the Telegram chat's small
+   profile photo when available.
 2. In Telegram, add the bots that should observe messages to the source chat.
    For production, make sure Telegram webhooks are active for those bots.
 3. Use ChillBot's superadmin-only `/chatinfo` command to find the Telegram chat
@@ -140,6 +150,12 @@ chat/message IDs for channel forwards; for some group or private forwards those
 IDs are hidden, so the service uses a best-effort fingerprint based on the
 original sender, forward date, and message content or media identity. Identical
 messages can occasionally collide in that fallback.
+
+The service creates one Discord webhook per Telegram source chat and
+destination channel, reusing it for different topics in that chat. Webhook
+tokens are encrypted in MongoDB using `DISCORD_WEBHOOK_ENCRYPTION_KEY`; the key
+must remain stable to keep existing forwarding webhooks usable. The Telegram
+chat name and avatar are read when its webhook is first created.
 
 ## Project layout
 

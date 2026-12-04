@@ -22,6 +22,10 @@ const envSchema = z.object({
     emptyEnvValueToUndefined,
     z.string().trim().min(1).optional(),
   ),
+  DISCORD_WEBHOOK_ENCRYPTION_KEY: z.preprocess(
+    emptyEnvValueToUndefined,
+    z.string().regex(/^[\da-fA-F]{64}$/).optional(),
+  ),
   DISCORD_PROMO_GUILD_ID: z.preprocess(
     emptyEnvValueToUndefined,
     z.string().regex(/^\d{17,20}$/).optional(),
@@ -49,6 +53,16 @@ const envSchema = z.object({
       message: "Required when NODE_ENV is production.",
     });
   }
+  if (
+    env.DISCORD_PROMO_BOT_TOKEN &&
+    !env.DISCORD_WEBHOOK_ENCRYPTION_KEY
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["DISCORD_WEBHOOK_ENCRYPTION_KEY"],
+      message: "Required when Discord webhook forwarding is enabled.",
+    });
+  }
 });
 
 const result = envSchema.safeParse(process.env);
@@ -71,6 +85,7 @@ export const {
   TELEGRAM_TIMETABLEBOT_TOKEN,
   TELEGRAM_RESOURCESBOT_TOKEN,
   DISCORD_PROMO_BOT_TOKEN,
+  DISCORD_WEBHOOK_ENCRYPTION_KEY,
   DISCORD_PROMO_GUILD_ID,
   TELEGRAM_CHILLBOT_USERNAME,
   TELEGRAM_GUARDBOT_USERNAME,
