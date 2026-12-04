@@ -123,11 +123,12 @@ deployment accepts requests on `PORT`.
 
 `fromThreadId=null` matches messages outside forum topics. Set it to a topic ID
 to forward only that topic. `mentions` is optional and accepts Discord user or
-role IDs in brackets, for example `mentions=[12345678901234567,23456789012345678]`.
-IDs matching roles in the destination server are sent as role mentions; other
-IDs are treated as user mentions. Omitting it or using `mentions=[]` sends no
-Discord mentions. For a role ping, the role must be mentionable or the bot must
-have permission to mention everyone and roles.
+role IDs and the literal `@everyone`, for example
+`mentions=[12345678901234567,@everyone]`. IDs matching roles in the destination
+server are sent as role mentions; other IDs are treated as user mentions.
+Omitting it or using `mentions=[]` sends no Discord mentions. `@everyone`
+pings every server member; use it carefully. For role pings, the role must be
+mentionable or the bot must have permission to mention everyone and roles.
 `includeBareText` defaults to `true`; set it to `false` to skip messages that
 contain only plain text. Text messages with URL or text-link entities, as well
 as messages containing files, other media, or captions, are still forwarded.
@@ -170,6 +171,8 @@ start a session in a private ChillBot chat:
 /startmanualforward asChatId=-1001234567890 mentions=[] includeBareText=false toChannelId=12345678901234567
 ```
 
+The `mentions` field accepts the same user/role IDs and optional `@everyone`
+value as `/setforward`.
 Then manually forward the old messages to that ChillBot chat and finish with
 `/endmanualforward`. `asChatId` selects the Telegram chat whose name and photo
 are used for the Discord webhook; ChillBot must be able to retrieve that chat's

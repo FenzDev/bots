@@ -7,12 +7,22 @@ export const discordIdSchema = z.string().regex(/^\d{17,20}$/);
 
 export const discordForwardMentionsSchema = z
   .string()
-  .regex(/^\[(?:\d{17,20}(?:,\d{17,20})*)?\]$/)
+  .regex(/^\[(?:(?:\d{17,20}|@everyone)(?:,(?:\d{17,20}|@everyone))*)?\]$/i)
   .default("[]")
   .transform((value) =>
-    [...new Set(value.slice(1, -1).split(",").filter(Boolean))],
+    [
+      ...new Set(
+        value
+          .slice(1, -1)
+          .split(",")
+          .filter(Boolean)
+          .map((mention) =>
+            mention.toLowerCase() === "@everyone" ? "@everyone" : mention,
+          ),
+      ),
+    ],
   )
-  .pipe(z.array(discordIdSchema).max(50));
+  .pipe(z.array(z.union([discordIdSchema, z.literal("@everyone")])).max(50));
 
 export const discordForwardInputSchema = z
   .object({
