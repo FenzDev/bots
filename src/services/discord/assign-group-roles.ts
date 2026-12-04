@@ -12,6 +12,23 @@ const GROUP_ROLES = [
 ];
 const STUDENT_ROLE = "Student";
 const FOREIGN_ROLE = "Foreign";
+const memberRoleAssignments = new Map<string, Promise<void>>();
+
+function enqueueMemberRoleAssignment(
+  key: string,
+  assign: () => Promise<void>,
+): Promise<void> {
+  const previous = memberRoleAssignments.get(key) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(assign);
+
+  memberRoleAssignments.set(key, current);
+
+  return current.finally(() => {
+    if (memberRoleAssignments.get(key) === current) {
+      memberRoleAssignments.delete(key);
+    }
+  });
+}
 
 export async function assignGroupRoles(interaction: ButtonInteraction) {
   if (!interaction.guild) {
@@ -35,42 +52,47 @@ export async function assignGroupRoles(interaction: ButtonInteraction) {
   }
 
   const guild = interaction.guild;
-  const roles = await guild.roles.fetch();
-  const groupRole = roles.find((role) => role.name === group);
-  const studentRole = roles.find((role) => role.name === STUDENT_ROLE);
 
-  if (!groupRole) {
-    await interaction.editReply(
-      `The "${group}" role was not found. Please contact a server administrator.`,
-    );
-    return;
-  }
+  await enqueueMemberRoleAssignment(
+    `${guild.id}:${interaction.user.id}`,
+    async () => {
+      const roles = await guild.roles.fetch();
+      const groupRole = roles.find((role) => role.name === group);
+      const studentRole = roles.find((role) => role.name === STUDENT_ROLE);
 
-  if (!studentRole) {
-    await interaction.editReply(
-      `The "${STUDENT_ROLE}" role was not found. Please contact a server administrator.`,
-    );
-    return;
-  }
+      if (!groupRole) {
+        await interaction.editReply(
+          `The "${group}" role was not found. Please contact a server administrator.`,
+        );
+        return;
+      }
 
-  const member = await guild.members.fetch(interaction.user.id);
-  const previousGroupRoles = member.roles.cache.filter(
-    (role) => GROUP_ROLES.includes(role.name) && role.id !== groupRole.id,
-  );
-  const foreignRole = roles.find((role) => role.name === FOREIGN_ROLE);
-  const rolesToRemove = [...previousGroupRoles.values()];
+      if (!studentRole) {
+        await interaction.editReply(
+          `The "${STUDENT_ROLE}" role was not found. Please contact a server administrator.`,
+        );
+        return;
+      }
 
-  if (foreignRole && member.roles.cache.has(foreignRole.id)) {
-    rolesToRemove.push(foreignRole);
-  }
+      const member = await guild.members.fetch({
+        user: interaction.user.id,
+        force: true,
+      });
+      const foreignRole = roles.find((role) => role.name === FOREIGN_ROLE);
+      const rolesToKeep = member.roles.cache
+        .filter(
+          (role) =>
+            !GROUP_ROLES.includes(role.name) && role.id !== foreignRole?.id,
+        )
+        .map((role) => role.id);
+      const roleIds = [
+        ...new Set([...rolesToKeep, groupRole.id, studentRole.id]),
+      ];
 
-  await member.roles.add([groupRole, studentRole]);
-
-  if (rolesToRemove.length > 0) {
-    await member.roles.remove(rolesToRemove);
-  }
-
-  await interaction.editReply(
-    `You now have the <@&${groupRole.id}> and <@&${studentRole.id}> roles.`,
+      await member.roles.set(roleIds);
+      await interaction.editReply(
+        `You now have the <@&${groupRole.id}> and <@&${studentRole.id}> roles.`,
+      );
+    },
   );
 }
