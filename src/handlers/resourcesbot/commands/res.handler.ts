@@ -457,8 +457,6 @@ export default async (bot: Bot) => {
       const history = await userResHistory.findUserHistoryById(callerId);
 
       history.forEach((historyItem) => {
-        logger.error(historyItem, 'history item');
-
         const resFolder = historyItem.path.split('/');
         menu.text(`🕘 ${resFolder.join('»')}`, `res:${resFolder.join(':')}`);
         menu.row();
