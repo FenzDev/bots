@@ -432,7 +432,7 @@ function diffResultToText(
               update.startTime.to
             } ${translateNormalizedDay(update.day.to)}`;
             const sessionTitle = escapeCommonMD(update.sessionTitle);
-            return `>● ~${from}~\n> ➜ *__${to}__*\n> ${sessionTitle}`;
+            return `> ● ~${from}~\n> ➜ *__${to}__*\n> ${sessionTitle}`;
           }
         })
         .join('\n>\n');
