@@ -12,6 +12,8 @@ import { discordForwardTracks } from "../../repositories/discord_forward.reposit
 import { discordForwardedMessages } from "../../repositories/discord_forwarded_message.repository.js";
 import { getTelegramOriginalMessageKeys } from "./telegram-message-identity.js";
 import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
+import { getTelegramMessageLink } from "./telegram-message-link.js";
+import { formatDiscordMentions } from "./format-mentions.js";
 
 type TelegramMedia = {
   fileId: string;
@@ -80,9 +82,16 @@ function getMessageText(message: Message): string {
     return message.caption ?? "";
   }
   if ("poll" in message && message.poll) {
+    const messageLink = getTelegramMessageLink(message);
+
+    if (messageLink) {
+      return `[Open Telegram poll](${messageLink})`;
+    }
+
     return [
-      `Poll: ${message.poll.question}`,
+      `Telegram poll: ${message.poll.question}`,
       ...message.poll.options.map((option) => `- ${option.text}`),
+      "(A direct Telegram link is unavailable for this chat.)",
     ].join("\n");
   }
   if ("location" in message && message.location) {
@@ -212,7 +221,11 @@ export async function forwardTelegramMessageToDiscord(
         );
       }
 
-      const mentionText = track.mentions.map((id) => `<@${id}>`).join(" ");
+      const guildRoleIds = channel.isDMBased()
+        ? new Set<string>()
+        : new Set(channel.guild.roles.cache.keys());
+      const mentions = formatDiscordMentions(track.mentions, guildRoleIds);
+      const mentionText = mentions.text;
       const availableTextLength =
         2000 - mentionText.length - (mentionText ? 1 : 0);
       const files: AttachmentBuilder[] = [];
@@ -239,10 +252,7 @@ export async function forwardTelegramMessageToDiscord(
       const content = [mentionText, forwardedText].filter(Boolean).join("\n");
       const payload: MessageCreateOptions = {
         content: content || undefined,
-        allowedMentions: {
-          parse: [],
-          users: track.mentions,
-        },
+        allowedMentions: mentions.allowedMentions,
         files,
       };
 

@@ -11,7 +11,7 @@ import { replyToMessage } from "../../../../helpers/reply-to-message.js";
 const SET_FORWARD_FIELDS_HELP = [
   "`fromChatId` — Telegram chat ID to listen to",
   "`fromThreadId` — Telegram topic ID, or `null` for messages outside topics",
-  "`mentions` — Optional Discord user IDs in brackets, e.g. `[123...,456...]`",
+  "`mentions` — Optional Discord user or role IDs in brackets, e.g. `[123...,456...]`",
   "`includeBareText` — `false` skips plain text without links; defaults to `true`",
   "`toChannelId` — Discord channel ID",
 ].join("\n");

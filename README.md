@@ -112,14 +112,20 @@ deployment accepts requests on `PORT`.
    ```
 
 `fromThreadId=null` matches messages outside forum topics. Set it to a topic ID
-to forward only that topic. `mentions` is optional and accepts Discord user IDs
-in brackets, for example `mentions=[12345678901234567,23456789012345678]`.
-Omitting it or using `mentions=[]` sends no Discord user mentions.
+to forward only that topic. `mentions` is optional and accepts Discord user or
+role IDs in brackets, for example `mentions=[12345678901234567,23456789012345678]`.
+IDs matching roles in the destination server are sent as role mentions; other
+IDs are treated as user mentions. Omitting it or using `mentions=[]` sends no
+Discord mentions. For a role ping, the role must be mentionable or the bot must
+have permission to mention everyone and roles.
 `includeBareText` defaults to `true`; set it to `false` to skip messages that
 contain only plain text. Text messages with URL or text-link entities, as well
 as messages containing media or captions, are still forwarded.
 
-Messages and common media are forwarded to each matching route. An original
+Messages and common media are forwarded to each matching route. Polls are
+forwarded as a clickable link to the original Telegram message, not recreated
+as Discord polls. If Telegram does not provide a linkable chat address, the
+poll question and options are included as text instead. An original
 Telegram message is deduplicated per Discord destination, including when it is
 forwarded through multiple tracked Telegram chats. Telegram exposes original
 chat/message IDs for channel forwards; for some group or private forwards those
