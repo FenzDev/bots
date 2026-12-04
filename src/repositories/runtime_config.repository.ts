@@ -8,6 +8,7 @@ export type RuntimeConfig = {
   defaultStorageChatId?: number;
   defaultStorageThreadId?: number;
   weatherForcastChannelId?: number;
+  discordEdtChannelId?: string;
 };
 
 export type RuntimeConfigInput = Omit<RuntimeConfig, "_id">;

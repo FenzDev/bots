@@ -178,6 +178,23 @@ batch. Restarting or replacing the service loses an active collection or
 interrupts an active batch. Keep batches small on Render's free tier; use a
 persistent queue if you need restart-safe backfills.
 
+### Timetable alerts to Discord
+
+Set the Discord destination from ChillBot as the superadmin:
+
+```text
+/set_edt_discord_channel 12345678901234567
+```
+
+When the existing timetable check broadcasts an update to Telegram, the bot
+also sends its text and available PDF to this Discord channel. Updates tagged
+for groups such as `isil_1` or `siq_3` mention the matching `ISIL 1` or `SIQ 3`
+Discord role. A whole-section update mentions `@everyone`. The Discord bot
+needs permission to send messages and attach files; group-role mentions
+require the role to be mentionable or the bot to have permission to mention
+everyone and roles. Whole-section pings require permission to mention
+`@everyone`.
+
 ## Project layout
 
 - `src/handlers/` — Telegram bot commands and update handlers; `shared/` handlers

@@ -35,6 +35,7 @@ import { addTextToTimetableImage } from "../services/image/addTextToTimetableIma
 import { generateTimestampId } from "../utils/genid.js";
 import { WithId } from "mongodb";
 import { translateNormalizedDay } from "../services/timetable/normalizeStrings.js";
+import { forwardTimetableUpdateToDiscord } from "../services/discord/forward-timetable-update.js";
 
 cron.schedule(
   TIMETABLE_CHECK_SCHEDULE,
@@ -254,6 +255,7 @@ export async function checkTimetables({
         continue;
       }
 
+      const groupsUpdates = update.groupsUpdates;
       logger.info({ section: update.section.name }, "Broadcasting the update");
 
       const pdfResource = await downloadAndStoreEdtPdf(
@@ -284,6 +286,15 @@ ${diffResultToText(update.section, update.groupsUpdates)}
               update.section.timetableBroadcastThreadId ?? undefined,
           },
         );
+      const forwardToDiscord = (
+        pdf?: { fileId: string; fileName: string },
+      ) => {
+        void forwardTimetableUpdateToDiscord(timetableBot, {
+          text,
+          groupsUpdates,
+          ...(pdf ? { pdf } : {}),
+        });
+      };
 
       if (pdfResource) {
         const pdfResFile = (
@@ -292,6 +303,7 @@ ${diffResultToText(update.section, update.groupsUpdates)}
 
         if (!pdfResFile) {
           await broadcastWithoutFile(update);
+          forwardToDiscord();
           return;
         }
 
@@ -308,8 +320,14 @@ ${diffResultToText(update.section, update.groupsUpdates)}
         if (text.length > 1024) {
           await broadcastWithoutFile(update);
         }
+
+        forwardToDiscord({
+          fileId: pdfResFile.fileId,
+          fileName: pdfResFile.fileName,
+        });
       } else {
         await broadcastWithoutFile(update);
+        forwardToDiscord();
       }
 
       logger.info(
