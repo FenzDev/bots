@@ -120,7 +120,10 @@ Discord mentions. For a role ping, the role must be mentionable or the bot must
 have permission to mention everyone and roles.
 `includeBareText` defaults to `true`; set it to `false` to skip messages that
 contain only plain text. Text messages with URL or text-link entities, as well
-as messages containing media or captions, are still forwarded.
+as messages containing files, other media, or captions, are still forwarded.
+If Telegram's file download limit or Discord's attachment size limit prevents
+a file from being attached, forwarding falls back to a link to the original
+Telegram message when that chat supports message links.
 
 Messages and common media are forwarded to each matching route. Open Telegram
 polls are recreated as Discord polls and include an embed linking to the

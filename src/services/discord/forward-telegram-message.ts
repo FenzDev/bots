@@ -15,11 +15,14 @@ import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
 import { formatDiscordMentions } from "./format-mentions.js";
 import { createTelegramPollEmbed } from "./telegram-poll-embed.js";
 import { createDiscordPollData } from "./telegram-discord-poll.js";
+import { getTelegramMessageLink } from "./telegram-message-link.js";
 
 type TelegramMedia = {
   fileId: string;
   fileName: string;
 };
+
+const TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
 
 function getTelegramMedia(message: Message): TelegramMedia | null {
   if ("photo" in message && message.photo) {
@@ -108,6 +111,15 @@ async function downloadTelegramMedia(
 ): Promise<Buffer> {
   const file = await bot.api.getFile(media.fileId);
 
+  if (
+    file.file_size !== undefined &&
+    file.file_size > TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT
+  ) {
+    throw new Error(
+      `Telegram Bot API download limit exceeded (${file.file_size} bytes).`,
+    );
+  }
+
   if (!file.file_path) {
     throw new Error("Telegram did not provide a file path for the message.");
   }
@@ -123,6 +135,67 @@ async function downloadTelegramMedia(
   }
 
   return Buffer.from(await response.arrayBuffer());
+}
+
+function isDiscordAttachmentSizeError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  const errorData = error as {
+    code?: unknown;
+    status?: unknown;
+    rawError?: { code?: unknown };
+    message?: unknown;
+  };
+  const errorCode = errorData.code ?? errorData.rawError?.code;
+  const message =
+    typeof errorData.message === "string" ? errorData.message : "";
+
+  return (
+    Number(errorCode) === 40005 ||
+    Number(errorData.status) === 413 ||
+    /file.{0,30}(too large|exceed|limit)|request entity too large|maximum file size/i.test(
+      message,
+    )
+  );
+}
+
+function createAttachmentFallbackContent(
+  mentionText: string,
+  messageText: string,
+  messageLink: string | null,
+  mediaDescription: string,
+): string {
+  const fileNotice = messageLink
+    ? `[${mediaDescription} could not be attached; open it in Telegram.](${messageLink})`
+    : `${mediaDescription} could not be attached, and Telegram does not provide a direct link for this chat.`;
+  const fixedContent = [mentionText, fileNotice].filter(Boolean).join("\n");
+  const availableTextLength = Math.max(
+    0,
+    2000 - fixedContent.length - (messageText ? 1 : 0),
+  );
+  const visibleMessageText =
+    messageText.length > availableTextLength && availableTextLength > 3
+      ? `${messageText.slice(0, availableTextLength - 3)}...`
+      : messageText.slice(0, availableTextLength);
+
+  return [mentionText, visibleMessageText, fileNotice]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function getMediaFallbackDescription(message: Message): string {
+  if ("document" in message && message.document?.file_name) {
+    const safeFileName = message.document.file_name
+      .replace(/[\r\n]/g, " ")
+      .replace(/[`\\]/g, "\\$&")
+      .slice(0, 100);
+
+    return `Document \`${safeFileName}\``;
+  }
+
+  return "The file";
 }
 
 function getThreadId(message: Message): number | null {
@@ -174,23 +247,27 @@ export async function forwardTelegramMessageToDiscord(
 
   const media = getTelegramMedia(message);
   let mediaBuffer: Buffer | undefined;
+  let mediaDownloadFailed = false;
 
   if (media) {
     try {
       mediaBuffer = await downloadTelegramMedia(bot, media);
     } catch (err) {
-      logger.error(
+      mediaDownloadFailed = true;
+      logger.warn(
         { err, chatId: message.chat.id, messageId: message.message_id },
-        "Failed to download Telegram media for Discord forwarding.",
+        "Could not download Telegram media; forwarding a Telegram link when available.",
       );
-      return;
     }
   }
 
   const pollEmbed = createTelegramPollEmbed(message);
   const discordPoll = createDiscordPollData(message);
-  const messageText =
-    pollEmbed || discordPoll ? "" : getMessageText(message);
+  const messageText = pollEmbed || discordPoll ? "" : getMessageText(message);
+  const mediaDescription = getMediaFallbackDescription(message);
+  const telegramMessageLink = mediaDownloadFailed
+    ? getTelegramMessageLink(message)
+    : null;
 
   if (!messageText && !media && !pollEmbed && !discordPoll) {
     return;
@@ -224,9 +301,19 @@ export async function forwardTelegramMessageToDiscord(
         : new Set(channel.guild.roles.cache.keys());
       const mentions = formatDiscordMentions(track.mentions, guildRoleIds);
       const mentionText = mentions.text;
-      const availableTextLength =
-        2000 - mentionText.length - (mentionText ? 1 : 0);
       const files: AttachmentBuilder[] = [];
+      const mediaFallbackText =
+        media && mediaDownloadFailed
+          ? telegramMessageLink
+            ? `[${mediaDescription} could not be attached; open it in Telegram.](${telegramMessageLink})`
+            : `${mediaDescription} could not be attached, and Telegram does not provide a direct link for this chat.`
+          : "";
+      const availableTextLength =
+        2000 -
+        mentionText.length -
+        (mentionText ? 1 : 0) -
+        mediaFallbackText.length -
+        (mediaFallbackText ? 1 : 0);
 
       if (media && mediaBuffer) {
         files.push(
@@ -247,7 +334,9 @@ export async function forwardTelegramMessageToDiscord(
         forwardedText = "Full Telegram message text is attached.";
       }
 
-      const content = [mentionText, forwardedText].filter(Boolean).join("\n");
+      const content = [mentionText, forwardedText, mediaFallbackText]
+        .filter(Boolean)
+        .join("\n");
       const payload: MessageCreateOptions = {
         content: content || undefined,
         embeds: pollEmbed ? [pollEmbed] : [],
@@ -256,7 +345,38 @@ export async function forwardTelegramMessageToDiscord(
         files,
       };
 
-      const sentMessage = await channel.send(payload);
+      let sentMessage;
+
+      try {
+        sentMessage = await channel.send(payload);
+      } catch (err) {
+        if (!mediaBuffer || !isDiscordAttachmentSizeError(err)) {
+          throw err;
+        }
+
+        logger.warn(
+          {
+            err,
+            chatId: message.chat.id,
+            messageId: message.message_id,
+            toChannelId: track.toChannelId,
+          },
+          "Discord rejected the Telegram attachment size; retrying with a Telegram link.",
+        );
+
+        const fallbackContent = createAttachmentFallbackContent(
+          mentionText,
+          messageText,
+          getTelegramMessageLink(message),
+          mediaDescription,
+        );
+
+        sentMessage = await channel.send({
+          ...payload,
+          content: fallbackContent || undefined,
+          files: [],
+        });
+      }
 
       await discordForwardedMessages.markSent(
         key,
