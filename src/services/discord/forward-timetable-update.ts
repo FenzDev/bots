@@ -1,18 +1,34 @@
 import {
   AttachmentBuilder,
+  EmbedBuilder,
   type MessageCreateOptions,
   type SendableChannels,
-} from "discord.js";
-import type { Bot } from "grammy";
+} from 'discord.js';
+import type { Bot } from 'grammy';
 
-import logger from "../../lib/logger.js";
-import { promoDiscordBot } from "../../lib/bots/discord.js";
-import { runtimeConfig } from "../../repositories/runtime_config.repository.js";
+import logger from '../../lib/logger.js';
+import { promoDiscordBot } from '../../lib/bots/discord.js';
+import { runtimeConfig } from '../../repositories/runtime_config.repository.js';
 
 type TimetableGroupUpdate = {
   group: string;
   isWholeSection: boolean;
-};
+} & (
+  | {
+      type: 'modify';
+      day: string;
+      startTime: string;
+      isAdd: boolean;
+      isRemove: boolean;
+      diff: { type: 'equal' | 'remove' | 'add'; text: string }[];
+    }
+  | {
+      type: 'transfer';
+      day: { from: string; to: string };
+      startTime: { from: string; to: string };
+      sessionTitle: string;
+    }
+);
 
 type TimetablePdf = {
   fileId: string;
@@ -28,53 +44,24 @@ type ForwardTimetableUpdateInput = {
 
 const TELEGRAM_BOT_FILE_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
 const DISCORD_MESSAGE_LIMIT = 2000;
+const DISCORD_EMBED_CHARACTER_LIMIT = 6000;
 
 function getGroupRoleName(group: string): string | null {
   const normalized = group
     .trim()
-    .replace(/^#/, "")
+    .replace(/^#/, '')
     .toUpperCase()
-    .replace(/[_-]+/g, " ");
+    .replace(/[_-]+/g, ' ');
   const match = /^(ISIL|SIQ)\s+([1-4])$/.exec(normalized);
 
   return match ? `${match[1]} ${match[2]}` : null;
 }
 
-function escapeTelegramMarkdownV2(value: string): string {
-  const specialCharacters = new Set([
-    "_",
-    "*",
-    "[",
-    "]",
-    "(",
-    ")",
-    "~",
-    "`",
-    ">",
-    "#",
-    "+",
-    "-",
-    "=",
-    "|",
-    "{",
-    "}",
-    ".",
-    "!",
-    "\\",
-  ]);
-
-  return [...value]
-    .map((character) =>
-      specialCharacters.has(character) ? `\\${character}` : character,
-    )
-    .join("");
-}
-
 function unescapeTelegramMarkdownV2(value: string): string {
-  let result = "";
+  let result = '';
 
   for (let index = 0; index < value.length; index++) {
-    if (value[index] === "\\" && index + 1 < value.length) {
+    if (value[index] === '\\' && index + 1 < value.length) {
       result += value[++index];
     } else {
       result += value[index];
@@ -84,68 +71,57 @@ function unescapeTelegramMarkdownV2(value: string): string {
   return result;
 }
 
-function formatTelegramMarkdownForDiscord(text: string): string {
-  const links: string[] = [];
-  const protectedText = text.replace(
-    /\[([^\]]+)\]\(([^)]+)\)/g,
-    (_match, label: string, url: string) => {
-      const index = links.push(
-        `${unescapeTelegramMarkdownV2(label)}: ${unescapeTelegramMarkdownV2(url)}`,
-      ) - 1;
-
-      return `\u0000${index}\u0000`;
-    },
-  );
-  let formattedText = "";
-
-  for (let index = 0; index < protectedText.length; index++) {
-    const character = protectedText[index];
-
-    if (character === "\\" && index + 1 < protectedText.length) {
-      formattedText += `${character}${protectedText[++index]}`;
-    } else if (character === "*" || character === "~") {
-      formattedText += `${character}${character}`;
-    } else {
-      formattedText += character;
-    }
-  }
-
-  return formattedText.replace(/\u0000(\d+)\u0000/g, (_match, index: string) =>
-    links[Number(index)] ?? "",
-  );
+function getSourceUrl(text: string): string | undefined {
+  const match = /\[🔗source\]\(([^)]+)\)/i.exec(text);
+  return match ? unescapeTelegramMarkdownV2(match[1]) : undefined;
 }
 
-function getRoleNamesForUpdate(
-  input: ForwardTimetableUpdateInput,
-): Map<string, string[]> {
+function escapeDiscordMarkdown(value: string): string {
+  const specialCharacters = new Set([
+    '\\',
+    '*',
+    '_',
+    '~',
+    '`',
+    '|',
+    '[',
+    ']',
+    '(',
+    ')',
+  ]);
+
+  return [...value]
+    .map((character) =>
+      specialCharacters.has(character) ? `\\${character}` : character,
+    )
+    .join('');
+}
+
+function getRoleNamesForUpdate(input: ForwardTimetableUpdateInput): string[] {
   const isWholeSection = input.groupsUpdates.some((updates) =>
     updates.some((update) => update.isWholeSection),
   );
-  const tags = new Map<string, string[]>();
+  const roleNames = new Set<string>();
 
   if (isWholeSection) {
     const groupSources = [
       input.sectionDisplayShort,
       ...input.groupsUpdates.flat().map((update) => update.group),
     ].map((value) => value.toUpperCase());
-    const families = ["ISIL", "SIQ"].filter((family) =>
+    const families = ['ISIL', 'SIQ'].filter((family) =>
       groupSources.some((value) => value.includes(family)),
     );
-    const wholeSectionRoleNames = families.flatMap((family) =>
-      [1, 2, 3, 4].map((number) => `${family} ${number}`),
-    );
-
-    if (wholeSectionRoleNames.length === 0) {
+    if (families.length === 0) {
       logger.warn(
         { sectionDisplayShort: input.sectionDisplayShort },
-        "Could not determine timetable group roles for a whole-section update.",
+        'Could not determine timetable group roles for a whole-section update.',
       );
-    } else {
-      const sectionTag = `#${input.sectionDisplayShort
-        .trim()
-        .toLowerCase()
-        .replaceAll(" ", "_")}`;
-      tags.set(sectionTag, wholeSectionRoleNames);
+    }
+
+    for (const family of families) {
+      for (const number of [1, 2, 3, 4]) {
+        roleNames.add(`${family} ${number}`);
+      }
     }
   }
 
@@ -157,11 +133,148 @@ function getRoleNamesForUpdate(
     const roleName = getGroupRoleName(update.group);
 
     if (roleName) {
-      tags.set(`#${update.group}`, [roleName]);
+      roleNames.add(roleName);
     }
   }
 
-  return tags;
+  return [...roleNames];
+}
+
+function formatGroupLabel(
+  update: TimetableGroupUpdate,
+  sectionDisplayShort: string,
+): string {
+  if (update.isWholeSection) {
+    return `Whole section — ${sectionDisplayShort}`;
+  }
+
+  return getGroupRoleName(update.group) ?? update.group.replace(/[_-]+/g, ' ');
+}
+
+function formatSessionUpdate(update: TimetableGroupUpdate): string {
+  if (update.type === 'transfer') {
+    const from = `${update.day.from} ${update.startTime.from}`;
+    const to = `${update.day.to} ${update.startTime.to}`;
+
+    return [
+      `~~${escapeDiscordMarkdown(from)}~~`,
+      `➡️ **__${escapeDiscordMarkdown(to)}__**`,
+      escapeDiscordMarkdown(update.sessionTitle),
+    ].join('\n');
+  }
+
+  const icon = update.isAdd ? '➕' : update.isRemove ? '➖' : '✏';
+  const diff = update.diff
+    .map((part) => {
+      const text = escapeDiscordMarkdown(part.text);
+
+      if (part.type === 'add') {
+        return `**__${text}__**`;
+      }
+      if (part.type === 'remove') {
+        return `~~${text}~~`;
+      }
+      return text;
+    })
+    .join(' ');
+
+  return `**${escapeDiscordMarkdown(`${update.day} ${update.startTime}`)}**\n${icon} ${diff}`;
+}
+
+function splitEmbedDescription(updates: TimetableGroupUpdate[]): string[] {
+  const descriptions: string[] = [];
+  let current = '';
+
+  for (const update of updates) {
+    const text = formatSessionUpdate(update);
+
+    if (current && current.length + text.length + 2 > 4096) {
+      descriptions.push(current);
+      current = '';
+    }
+
+    if (text.length > 4096) {
+      const parts = splitMessage(text, 4096);
+      if (current) {
+        descriptions.push(current);
+        current = '';
+      }
+      descriptions.push(...parts);
+      continue;
+    }
+
+    current = current ? `${current}\n\n${text}` : text;
+  }
+
+  if (current) {
+    descriptions.push(current);
+  }
+
+  return descriptions;
+}
+
+function createTimetableEmbeds(
+  input: ForwardTimetableUpdateInput,
+  sourceUrl?: string,
+): EmbedBuilder[] {
+  const embeds: EmbedBuilder[] = [];
+
+  for (const updates of input.groupsUpdates) {
+    if (updates.length === 0) {
+      continue;
+    }
+
+    const title = `Timetable update — ${formatGroupLabel(
+      updates[0],
+      input.sectionDisplayShort,
+    )}`;
+    const descriptions = splitEmbedDescription(updates);
+
+    descriptions.forEach((description, index) => {
+      const embed = new EmbedBuilder()
+        .setColor(0x5865f2)
+        .setTitle((index === 0 ? title : `${title} (continued)`).slice(0, 256))
+        .setDescription(description);
+
+      if (sourceUrl) {
+        embed.setURL(sourceUrl);
+      }
+
+      embeds.push(embed);
+    });
+  }
+
+  return embeds;
+}
+
+function batchEmbeds(embeds: EmbedBuilder[]): EmbedBuilder[][] {
+  const batches: EmbedBuilder[][] = [];
+  let batch: EmbedBuilder[] = [];
+  let characterCount = 0;
+
+  for (const embed of embeds) {
+    const embedCharacterCount =
+      (embed.data.title?.length ?? 0) + (embed.data.description?.length ?? 0);
+
+    if (
+      batch.length === 10 ||
+      (batch.length > 0 &&
+        characterCount + embedCharacterCount > DISCORD_EMBED_CHARACTER_LIMIT)
+    ) {
+      batches.push(batch);
+      batch = [];
+      characterCount = 0;
+    }
+
+    batch.push(embed);
+    characterCount += embedCharacterCount;
+  }
+
+  if (batch.length > 0 || batches.length === 0) {
+    batches.push(batch);
+  }
+
+  return batches;
 }
 
 function splitMessage(text: string, limit: number): string[] {
@@ -169,7 +282,7 @@ function splitMessage(text: string, limit: number): string[] {
   let remaining = text;
 
   while (remaining.length > limit) {
-    let splitAt = remaining.lastIndexOf("\n", limit - 1);
+    let splitAt = remaining.lastIndexOf('\n', limit - 1);
 
     if (splitAt <= 0) {
       splitAt = limit;
@@ -189,7 +302,7 @@ function splitMessage(text: string, limit: number): string[] {
 }
 
 function getDiscordErrorCode(error: unknown): number | undefined {
-  if (!error || typeof error !== "object") {
+  if (!error || typeof error !== 'object') {
     return undefined;
   }
 
@@ -204,7 +317,7 @@ function getDiscordErrorCode(error: unknown): number | undefined {
 }
 
 function isAttachmentLimitError(error: unknown): boolean {
-  if (!error || typeof error !== "object") {
+  if (!error || typeof error !== 'object') {
     return false;
   }
 
@@ -212,7 +325,7 @@ function isAttachmentLimitError(error: unknown): boolean {
     status?: unknown;
     message?: unknown;
   };
-  const message = typeof data.message === "string" ? data.message : "";
+  const message = typeof data.message === 'string' ? data.message : '';
 
   return (
     getDiscordErrorCode(error) === 40005 ||
@@ -223,10 +336,7 @@ function isAttachmentLimitError(error: unknown): boolean {
   );
 }
 
-async function downloadTimetablePdf(
-  bot: Bot,
-  fileId: string,
-): Promise<Buffer> {
+async function downloadTimetablePdf(bot: Bot, fileId: string): Promise<Buffer> {
   const file = await bot.api.getFile(fileId);
 
   if (
@@ -239,7 +349,9 @@ async function downloadTimetablePdf(
   }
 
   if (!file.file_path) {
-    throw new Error("Telegram did not provide a file path for the timetable PDF.");
+    throw new Error(
+      'Telegram did not provide a file path for the timetable PDF.',
+    );
   }
 
   const response = await fetch(
@@ -283,7 +395,7 @@ async function resolveGroupRoleIds(
       } else {
         logger.warn(
           { roleName, channelId: channel.id },
-          "Could not find a Discord role for a timetable group.",
+          'Could not find a Discord role for a timetable group.',
         );
       }
     }
@@ -292,7 +404,7 @@ async function resolveGroupRoleIds(
   } catch (err) {
     logger.warn(
       { err, channelId: channel.id },
-      "Could not load Discord roles for timetable mentions.",
+      'Could not load Discord roles for timetable mentions.',
     );
     return new Map();
   }
@@ -303,30 +415,22 @@ async function sendTimetableUpdate(
   channel: SendableChannels,
   input: ForwardTimetableUpdateInput,
 ): Promise<void> {
-  const tags = getRoleNamesForUpdate(input);
-  const requestedRoleNames = new Set([...tags.values()].flat());
+  const roleNames = getRoleNamesForUpdate(input);
+  const requestedRoleNames = new Set(roleNames);
   const roleIdByName = await resolveGroupRoleIds(channel, requestedRoleNames);
-  let discordText = input.text;
-  const roleIds = new Set<string>();
-
-  for (const [tag, roleNames] of tags) {
-    const resolvedIds = roleNames
-      .map((roleName) => roleIdByName.get(roleName))
-      .filter((roleId): roleId is string => roleId !== undefined);
-
-    if (resolvedIds.length === 0) {
-      continue;
-    }
-
-    resolvedIds.forEach((roleId) => roleIds.add(roleId));
-    discordText = discordText.replaceAll(
-      escapeTelegramMarkdownV2(tag),
-      resolvedIds.map((roleId) => `<@&${roleId}>`).join(" "),
-    );
-  }
-
-  discordText = formatTelegramMarkdownForDiscord(discordText);
-  const chunks = splitMessage(discordText, DISCORD_MESSAGE_LIMIT);
+  const roleIds = roleNames
+    .map((roleName) => roleIdByName.get(roleName))
+    .filter((roleId): roleId is string => roleId !== undefined);
+  const sourceUrl = getSourceUrl(input.text);
+  const embedBatches = batchEmbeds(createTimetableEmbeds(input, sourceUrl));
+  const content = [
+    roleIds.map((id) => `<@&${id}>`).join(' '),
+    `🚨 لقد تم تحديث جدول توقيت 🚨!`,
+    ``,
+    sourceUrl ? `🔗source: ${sourceUrl}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
   let pdfBuffer: Buffer | undefined;
 
   if (input.pdf) {
@@ -335,30 +439,21 @@ async function sendTimetableUpdate(
     } catch (err) {
       logger.warn(
         { err, fileName: input.pdf.fileName },
-        "Could not download timetable PDF for Discord; forwarding the text only.",
+        'Could not download timetable PDF for Discord; forwarding the text only.',
       );
     }
   }
 
-  const alreadyMentioned = new Set<string>();
-
-  for (const [index, chunk] of chunks.entries()) {
-    const allowedRoleIds = [...roleIds].filter((roleId) => {
-      if (!chunk.includes(`<@&${roleId}>`) || alreadyMentioned.has(roleId)) {
-        return false;
-      }
-
-      alreadyMentioned.add(roleId);
-      return true;
-    });
+  for (const [index, embedBatch] of embedBatches.entries()) {
     const payload: MessageCreateOptions = {
-      content: chunk,
-      allowedMentions: { parse: [], roles: allowedRoleIds },
+      content: index === 0 ? content : undefined,
+      embeds: embedBatch,
+      allowedMentions: { parse: [], roles: index === 0 ? roleIds : [] },
       files:
         index === 0 && pdfBuffer && input.pdf
           ? [
               new AttachmentBuilder(pdfBuffer, {
-                name: input.pdf.fileName.replace(/[\\/\r\n]/g, "_"),
+                name: input.pdf.fileName.replace(/[\\/\r\n]/g, '_'),
               }),
             ]
           : [],
@@ -367,17 +462,13 @@ async function sendTimetableUpdate(
     try {
       await channel.send(payload);
     } catch (err) {
-      if (
-        index !== 0 ||
-        !pdfBuffer ||
-        !isAttachmentLimitError(err)
-      ) {
+      if (index !== 0 || !pdfBuffer || !isAttachmentLimitError(err)) {
         throw err;
       }
 
       logger.warn(
         { err, fileName: input.pdf?.fileName, channelId: channel.id },
-        "Discord rejected the timetable PDF size; retrying the message without the file.",
+        'Discord rejected the timetable PDF size; retrying the message without the file.',
       );
       await channel.send({ ...payload, files: [] });
     }
@@ -395,7 +486,7 @@ export async function forwardTimetableUpdateToDiscord(
 
     if (!channelId) {
       logger.info(
-        "Skipping Discord timetable forwarding because no target channel is configured.",
+        'Skipping Discord timetable forwarding because no target channel is configured.',
       );
       return;
     }
@@ -403,7 +494,7 @@ export async function forwardTimetableUpdateToDiscord(
     if (!promoDiscordBot.isReady()) {
       logger.warn(
         { channelId },
-        "Skipping Discord timetable forwarding because the Discord bot is not ready.",
+        'Skipping Discord timetable forwarding because the Discord bot is not ready.',
       );
       return;
     }
@@ -423,7 +514,7 @@ export async function forwardTimetableUpdateToDiscord(
         err,
         channelId,
       },
-      "Failed to forward timetable update to Discord.",
+      'Failed to forward timetable update to Discord.',
     );
   }
 }
