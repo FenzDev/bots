@@ -5,6 +5,7 @@ import {
 import type { Bot } from "grammy";
 import type { Message } from "grammy/types";
 
+import { NODE_ENV } from "../../config/env.js";
 import logger from "../../lib/logger.js";
 import { promoDiscordBot } from "../../lib/bots/discord.js";
 import { discordForwardTracks } from "../../repositories/discord_forward.repository.js";
@@ -137,6 +138,14 @@ export async function forwardTelegramMessageToDiscord(
   bot: Bot,
   message: Message,
 ) {
+  if (!promoDiscordBot.isReady()) {
+    if (NODE_ENV === "development") {
+      return;
+    }
+
+    throw new Error("Discord promo bot is not ready to forward Telegram messages.");
+  }
+
   if (message.from?.is_bot) {
     return;
   }

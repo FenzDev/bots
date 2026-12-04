@@ -38,8 +38,9 @@ Copy-Item .example.env .env
 ```
 
 On macOS or Linux, use `cp .example.env .env` instead. Fill in the required
-values in `.env` before starting the service. Keep real credentials private and
-do not commit `.env`.
+values in `.env` before starting the service. The Discord token and guild ID
+may be left blank in development. Keep real credentials private and do not
+commit `.env`.
 
 The development and production scripts set `NODE_ENV` automatically. `PORT`
 defaults to `3000`; all other variables below must be configured.
@@ -50,7 +51,7 @@ defaults to `3000`; all other variables below must be configured.
 | `TELEGRAM_*_TOKEN`, `TELEGRAM_*_USERNAME` | Credentials for ChillBot, GuardBot, ResourcesBot, and TimetableBot. |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret used to verify Telegram webhook requests. |
 | `TELEGRAM_SUPERADMIN_ID`, `TELEGRAM_SUPERADMIN_USERNAME` | Superadmin identity for administrative commands. |
-| `DISCORD_PROMO_BOT_TOKEN` | Token for `promoDiscordBot`. |
+| `DISCORD_PROMO_BOT_TOKEN` | Token for `promoDiscordBot`; required in production, optional in development. |
 | `DISCORD_PROMO_GUILD_ID` | Optional guild ID for immediate, server-specific slash-command registration. Omit to register commands globally. |
 | `MONGODB_URI`, `DB_MAX_HISTORY_MESSAGES` | MongoDB connection and Telegram message-history limit. |
 | `GOOGLE_AI_API_KEY` | Google AI access for ChillBot. |
@@ -78,6 +79,9 @@ previous ISIL/SIQ group role and the `Foreign` role. Create the `Student` role
 and all eight group roles in Discord before using the panel. The bot needs
 permission to manage those roles, and its highest role must be above the roles
 it assigns and removes.
+
+If the Discord token is blank in development, the bot will not log in and
+Telegram-to-Discord forwarding is ignored until the Discord client is ready.
 
 ```sh
 pnpm typecheck

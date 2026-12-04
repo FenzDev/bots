@@ -5,6 +5,9 @@ import { cronSchema, telegramTargetSchema } from "./schemas.js";
 
 configDotenv({ quiet: true });
 
+const emptyEnvValueToUndefined = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]),
 
@@ -15,11 +18,14 @@ const envSchema = z.object({
   TELEGRAM_GUARDBOT_TOKEN: z.string().nonempty(),
   TELEGRAM_RESOURCESBOT_TOKEN: z.string().nonempty(),
   TELEGRAM_TIMETABLEBOT_TOKEN: z.string().nonempty(),
-  DISCORD_PROMO_BOT_TOKEN: z.string().nonempty(),
-  DISCORD_PROMO_GUILD_ID: z
-    .string()
-    .regex(/^\d{17,20}$/)
-    .optional(),
+  DISCORD_PROMO_BOT_TOKEN: z.preprocess(
+    emptyEnvValueToUndefined,
+    z.string().trim().min(1).optional(),
+  ),
+  DISCORD_PROMO_GUILD_ID: z.preprocess(
+    emptyEnvValueToUndefined,
+    z.string().regex(/^\d{17,20}$/).optional(),
+  ),
   TELEGRAM_CHILLBOT_USERNAME: z.string().nonempty(),
   TELEGRAM_GUARDBOT_USERNAME: z.string().nonempty(),
   TELEGRAM_RESOURCESBOT_USERNAME: z.string().nonempty(),
@@ -35,6 +41,14 @@ const envSchema = z.object({
   GOOGLE_AI_API_KEY: z.string().nonempty(),
   TIMETABLE_CHECK_SCHEDULE: cronSchema,
   TIMETABLE_CHECK_SETTLEMENT_DELAY: z.coerce.number(),
+}).superRefine((env, context) => {
+  if (env.NODE_ENV === "production" && !env.DISCORD_PROMO_BOT_TOKEN) {
+    context.addIssue({
+      code: "custom",
+      path: ["DISCORD_PROMO_BOT_TOKEN"],
+      message: "Required when NODE_ENV is production.",
+    });
+  }
 });
 
 const result = envSchema.safeParse(process.env);
