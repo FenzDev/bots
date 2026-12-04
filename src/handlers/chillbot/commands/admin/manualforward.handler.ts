@@ -5,9 +5,7 @@ import { replyToMessage } from "../../../../helpers/reply-to-message.js";
 import {
   manualForwardInputSchema,
   MAX_MANUAL_FORWARD_MESSAGES,
-  processManualForwardSession,
   startManualForwardSession,
-  takeManualForwardSession,
 } from "../../../../services/discord/manual-forward-session.js";
 import { parseKeyValueInput } from "../../../../utils/parse_key_value.js";
 
@@ -67,37 +65,5 @@ export default async (bot: Bot) => {
           `Only messages from your admin account are collected; up to ${MAX_MANUAL_FORWARD_MESSAGES} messages are kept in memory.`,
         ].join("\n"),
       );
-    })
-    .command("endmanualforward", async (ctx) => {
-      if (ctx.chat.type !== "private") {
-        await replyToMessage(
-          ctx,
-          "End manual forwarding in the same private chat where it was started.",
-        );
-        return;
-      }
-
-      if (!ctx.from) {
-        return;
-      }
-
-      const session = takeManualForwardSession(ctx.from.id, ctx.chat.id);
-
-      if (!session) {
-        await replyToMessage(
-          ctx,
-          "No active manual-forward collection was found in this private chat.",
-        );
-        return;
-      }
-
-      try {
-        await replyToMessage(
-          ctx,
-          `Processing ${session.messages.length} messages sequentially. You can continue using ChillBot; I will send a summary when finished.`,
-        );
-      } finally {
-        void processManualForwardSession(bot, session);
-      }
     });
 };

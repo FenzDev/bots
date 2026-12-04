@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Bot } from "grammy";
 import type { Message } from "grammy/types";
 
+import { TELEGRAM_SUPERADMIN_ID } from "../../config/env.js";
+import { replyToMessage } from "../../helpers/reply-to-message.js";
 import {
   discordForwardMentionsSchema,
   discordIdSchema,
@@ -95,13 +97,51 @@ export function captureManualForwardMessage(message: Message): {
   return { active: true, notifyLimit: false };
 }
 
-export function registerManualForwardCapture(bot: Bot) {
+export function registerManualForwardHandlers(bot: Bot) {
+  bot
+    .filter((ctx) => ctx.from?.id === TELEGRAM_SUPERADMIN_ID)
+    .command("endmanualforward", async (ctx) => {
+      if (ctx.chat.type !== "private") {
+        await replyToMessage(
+          ctx,
+          "End manual forwarding in the same private chat where it was started.",
+        );
+        return;
+      }
+
+      if (!ctx.from) {
+        return;
+      }
+
+      const session = takeManualForwardSession(ctx.from.id, ctx.chat.id);
+
+      if (!session) {
+        await replyToMessage(
+          ctx,
+          "No active manual-forward collection was found in this private chat.",
+        );
+        return;
+      }
+
+      try {
+        await replyToMessage(
+          ctx,
+          `Processing ${session.messages.length} messages sequentially. You can continue using ChillBot; I will send a summary when finished.`,
+        );
+      } finally {
+        void processManualForwardSession(bot, session);
+      }
+    });
+
   bot.on("message", async (ctx, next) => {
-    const isCommand = ctx.message.entities?.some(
+    const hasCommandEntity = ctx.message.entities?.some(
       (entity) => entity.offset === 0 && entity.type === "bot_command",
     );
+    const hasCommandText =
+      typeof ctx.message.text === "string" &&
+      /^\/[a-zA-Z0-9_]+(?:@[a-zA-Z0-9_]+)?(?:\s|$)/.test(ctx.message.text);
 
-    if (isCommand) {
+    if (hasCommandEntity || hasCommandText) {
       return next();
     }
 

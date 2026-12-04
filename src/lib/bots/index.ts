@@ -9,7 +9,7 @@ import {
 } from "../../config/env.js";
 import logger from "../logger.js";
 import { fileURLToPath } from "url";
-import { registerManualForwardCapture } from "../../services/discord/manual-forward-session.js";
+import { registerManualForwardHandlers } from "../../services/discord/manual-forward-session.js";
 
 export const chillBot = new Bot(TELEGRAM_CHILLBOT_TOKEN);
 export const timetableBot =
@@ -40,7 +40,7 @@ export async function handleBots(
       await systemHandle(bot);
 
       if (name === "chillbot") {
-        registerManualForwardCapture(bot);
+        registerManualForwardHandlers(bot);
       }
 
       const handlersDirectory = fileURLToPath(
