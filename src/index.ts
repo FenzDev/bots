@@ -17,12 +17,14 @@ import { initializeDiscordForwarding } from "./services/discord/forward-telegram
 
 const ALLOWED_UPDATES = [
   "message",
+  "edited_message",
   "message_reaction",
   "poll",
   "poll_answer",
   "chat_member",
   "callback_query",
   "channel_post",
+  "edited_channel_post",
 ] as const;
 
 async function runServer() {

@@ -150,6 +150,10 @@ chat/message IDs for channel forwards; for some group or private forwards those
 IDs are hidden, so the service uses a best-effort fingerprint based on the
 original sender, forward date, and message content or media identity. Identical
 messages can occasionally collide in that fallback.
+When Telegram reports an edit to a tracked source message, the corresponding
+Discord webhook message is updated in place, including its text, captions, and
+attachments. Discord does not support editing an existing poll, so poll edits
+are logged and only the message content is refreshed.
 
 The service creates one Discord webhook per Telegram source chat and
 destination channel, reusing it for different topics in that chat. Webhook

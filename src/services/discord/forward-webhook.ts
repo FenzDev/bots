@@ -210,6 +210,17 @@ export async function getTelegramForwardWebhook(
   }
 }
 
+export async function getExistingTelegramForwardWebhook(
+  sourceChatId: number,
+  toChannelId: string,
+): Promise<WebhookClient | null> {
+  const record = await discordForwardWebhooks.find(sourceChatId, toChannelId);
+
+  return record
+    ? createWebhookClient(record.webhookId, record.encryptedToken)
+    : null;
+}
+
 export function isForwardWebhookChannel(channel: {
   type: ChannelType;
 }): channel is ForwardableChannel {

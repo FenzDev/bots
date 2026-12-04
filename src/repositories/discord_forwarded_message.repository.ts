@@ -12,6 +12,15 @@ type ForwardedMessage = ForwardedMessageKey & {
   reservedAt: Date;
   sentAt?: Date;
   discordMessageId?: string;
+  sourceChatId?: number;
+  mentionIds?: string[];
+  isManual?: boolean;
+};
+
+type ForwardedMessageDetails = {
+  sourceChatId: number;
+  mentionIds: string[];
+  isManual: boolean;
 };
 
 function identityFilter(key: ForwardedMessageKey) {
@@ -90,6 +99,7 @@ async function markSent(
   key: ForwardedMessageKey,
   reservedAt: Date,
   discordMessageId: string,
+  details: ForwardedMessageDetails,
 ) {
   const result = await collection.updateOne(
     {
@@ -102,6 +112,7 @@ async function markSent(
         status: "sent",
         sentAt: new Date(),
         discordMessageId,
+        ...details,
       },
       $unset: {
         reservedAt: "",
@@ -112,6 +123,16 @@ async function markSent(
   if (result.matchedCount !== 1) {
     throw new Error("Discord forward reservation was lost before completion.");
   }
+}
+
+async function findSent(identityKeys: string[]) {
+  return collection
+    .find({
+      identityKeys: { $in: identityKeys },
+      status: "sent",
+      discordMessageId: { $exists: true },
+    })
+    .toArray();
 }
 
 async function release(key: ForwardedMessageKey, reservedAt: Date) {
@@ -126,5 +147,6 @@ export const discordForwardedMessages = {
   ensureIndexes,
   claim,
   markSent,
+  findSent,
   release,
 };
