@@ -146,10 +146,12 @@ function formatGroupLabel(
 
 function formatSessionUpdate(update: TimetableGroupUpdate): string {
   if (update.type === 'transfer') {
+    const from = `${update.day.from} ${update.startTime.from}`;
     const to = `${update.day.to} ${update.startTime.to}`;
 
     return [
-      `➡️ **${escapeDiscordMarkdown(to)}**`,
+      `~~${escapeDiscordMarkdown(from)}~~`,
+      `➜ **${escapeDiscordMarkdown(to)}**`,
       escapeDiscordMarkdown(update.sessionTitle),
     ].join('\n');
   }
@@ -193,7 +195,7 @@ function formatQuotedGroupUpdate(
   ]);
 
   return [
-    `> 🚨 ${groupHeader} ${timetableLabel} was updated!`,
+    `> 🚨 ${groupHeader} ${timetableLabel} was updated`,
     ...updateLines,
   ].join('\n');
 }
