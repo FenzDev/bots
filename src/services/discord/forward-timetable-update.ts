@@ -246,9 +246,7 @@ async function sendTimetableUpdate(
   const requestedRoleNames = new Set(roleNames);
   const roleIdByName = await resolveGroupRoleIds(channel, requestedRoleNames);
   const sourceUrl = getSourceUrl(input.text);
-  const timetableLabel = sourceUrl
-    ? `[Timetable](${sourceUrl})`
-    : 'Timetable';
+  const timetableLabel = sourceUrl ? `[Timetable](${sourceUrl})` : 'Timetable';
   const timestamp = formatAlgiersDate();
 
   for (const updates of input.groupsUpdates) {
@@ -274,7 +272,7 @@ async function sendTimetableUpdate(
       const embed = new EmbedBuilder()
         .setColor(0x5865f2)
         .setTitle(
-          `${groupLabel} timetable update${index > 0 ? ' (continued)' : ''}`.slice(
+          `📆 ${groupLabel} timetable update${index > 0 ? ' (continued)' : ''}`.slice(
             0,
             256,
           ),
