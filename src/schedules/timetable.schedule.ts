@@ -421,7 +421,7 @@ function diffResultToText(
                 return `${prefix}${escapeCommonMD(diffPart.text)}${suffix}`.trim();
               })
               .join(" ")}`;
-            return `>● ${dayTime}\n> ${content}`;
+            return `> ● ${dayTime}\n> ${content}`;
           }
           // transfer update
           else {
