@@ -84,8 +84,18 @@ export default async () => {
           .setStyle(ButtonStyle.Secondary),
       );
       const rows = [
-        new ActionRowBuilder<ButtonBuilder>().addComponents(...isilButtons),
-        new ActionRowBuilder<ButtonBuilder>().addComponents(...siqButtons),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          isilButtons[0],
+          isilButtons[1],
+          siqButtons[0],
+          siqButtons[1],
+        ),
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          isilButtons[2],
+          isilButtons[3],
+          siqButtons[2],
+          siqButtons[3],
+        ),
       ];
 
       await channel.send({ embeds: [embed], components: rows });
