@@ -11,6 +11,7 @@ import { MongoServerError } from 'mongodb';
 import logger from '../../lib/logger.js';
 import { discordForwardWebhooks } from '../../repositories/discord_forward_webhook.repository.js';
 import { encryptWebhookToken, decryptWebhookToken } from './webhook-token.js';
+import { getErrorLogDetails } from './error-log-details.js';
 
 type ForwardableChannel = TextChannel | NewsChannel;
 
@@ -99,14 +100,14 @@ async function getTelegramChatProfile(
         );
       } catch (err) {
         logger.warn(
-          { err, chatId: sourceChatId },
+          { error: getErrorLogDetails(err), chatId: sourceChatId },
           'Could not load Telegram chat avatar; creating webhook without one.',
         );
       }
     }
   } catch (err) {
     logger.warn(
-      { err, chatId: sourceChatId },
+      { error: getErrorLogDetails(err), chatId: sourceChatId },
       'Could not load Telegram chat profile; using the chat ID as its display name.',
     );
   }
@@ -168,7 +169,10 @@ async function createForwardWebhook(
       );
     } catch (deleteError) {
       logger.warn(
-        { err: deleteError, webhookId: webhook.id },
+        {
+          error: getErrorLogDetails(deleteError),
+          webhookId: webhook.id,
+        },
         'Could not remove an unused forwarding webhook.',
       );
     }

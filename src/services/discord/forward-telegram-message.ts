@@ -19,6 +19,7 @@ import { formatDiscordMentions } from "./format-mentions.js";
 import { createTelegramPollEmbed } from "./telegram-poll-embed.js";
 import { createDiscordPollData } from "./telegram-discord-poll.js";
 import { getTelegramMessageLink } from "./telegram-message-link.js";
+import { getErrorLogDetails } from "./error-log-details.js";
 import {
   getExistingTelegramForwardWebhook,
   getTelegramForwardWebhook,
@@ -266,7 +267,11 @@ async function prepareTelegramMessage(
     } catch (err) {
       mediaDownloadFailed = true;
       logger.warn(
-        { err, chatId: message.chat.id, messageId: message.message_id },
+        {
+          error: getErrorLogDetails(err),
+          chatId: message.chat.id,
+          messageId: message.message_id,
+        },
         "Could not download Telegram media; forwarding a Telegram link when available.",
       );
     }
@@ -478,7 +483,7 @@ function queueTelegramMediaGroup(
       .catch((err) => {
         logger.error(
           {
-            err,
+            error: getErrorLogDetails(err),
             chatId: message.chat.id,
             mediaGroupId,
           },
@@ -639,7 +644,7 @@ async function forwardTelegramMessagesToDiscord(
 
         logger.warn(
           {
-            err,
+            error: getErrorLogDetails(err),
             chatId: message.chat.id,
             messageId: message.message_id,
             toChannelId: track.toChannelId,
@@ -680,14 +685,17 @@ async function forwardTelegramMessagesToDiscord(
         await discordForwardedMessages.release(key, reservedAt);
       } catch (releaseError) {
         logger.error(
-          { err: releaseError, toChannelId: track.toChannelId },
+          {
+            error: getErrorLogDetails(releaseError),
+            toChannelId: track.toChannelId,
+          },
           "Failed to release Discord forward reservation.",
         );
       }
 
       logger.error(
         {
-          err,
+          error: getErrorLogDetails(err),
           chatId: message.chat.id,
           messageId: message.message_id,
           toChannelId: track.toChannelId,
@@ -830,7 +838,7 @@ export async function updateForwardedTelegramMessageInDiscord(
 
         logger.warn(
           {
-            err,
+            error: getErrorLogDetails(err),
             chatId: message.chat.id,
             messageId: message.message_id,
             toChannelId: forwarded.toChannelId,
@@ -868,7 +876,7 @@ export async function updateForwardedTelegramMessageInDiscord(
     } catch (err) {
       logger.error(
         {
-          err,
+          error: getErrorLogDetails(err),
           chatId: message.chat.id,
           messageId: message.message_id,
           toChannelId: forwarded.toChannelId,
