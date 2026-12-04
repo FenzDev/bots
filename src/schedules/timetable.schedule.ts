@@ -36,6 +36,7 @@ import { generateTimestampId } from '../utils/genid.js';
 import { WithId } from 'mongodb';
 import { translateNormalizedDay } from '../services/timetable/normalizeStrings.js';
 import { forwardTimetableUpdateToDiscord } from '../services/discord/forward-timetable-update.js';
+import { formatAlgiersDate } from '../utils/formatAlgiersDate.js';
 
 cron.schedule(
   TIMETABLE_CHECK_SCHEDULE,
@@ -440,22 +441,6 @@ function diffResultToText(
 
 function escapeCommonMD(text: string) {
   return text.replace(/([*~_\[\]\(\)\\])/g, '\\$1');
-}
-
-function formatAlgiersDate(date = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Africa/Algiers',
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
-
-  const values = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value]),
-  );
-
-  return `${values.day} ${values.month} ${values.hour}h`;
 }
 
 async function downloadAndStoreEdtPdf(

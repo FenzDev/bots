@@ -1,8 +1,13 @@
-import { type MessageCreateOptions, type SendableChannels } from 'discord.js';
+import {
+  EmbedBuilder,
+  type MessageCreateOptions,
+  type SendableChannels,
+} from 'discord.js';
 
 import logger from '../../lib/logger.js';
 import { promoDiscordBot } from '../../lib/bots/discord.js';
 import { runtimeConfig } from '../../repositories/runtime_config.repository.js';
+import { formatAlgiersDate } from '../../utils/formatAlgiersDate.js';
 
 type TimetableGroupUpdate = {
   group: string;
@@ -30,7 +35,7 @@ type ForwardTimetableUpdateInput = {
   sectionDisplayShort: string;
 };
 
-const DISCORD_MESSAGE_LIMIT = 2000;
+const DISCORD_EMBED_DESCRIPTION_LIMIT = 4096;
 
 function getGroupRoleName(group: string): string | null {
   const normalized = group
@@ -174,32 +179,6 @@ function formatSessionUpdate(update: TimetableGroupUpdate): string {
   return `**${escapeDiscordMarkdown(`${update.day} ${update.startTime}`)}**\n${icon} ${diff}`;
 }
 
-function formatQuotedGroupUpdate(
-  updates: TimetableGroupUpdate[],
-  groupLabel: string,
-  roleMentions: string[],
-  sourceUrl?: string,
-): string {
-  const groupHeader =
-    roleMentions.length > 0
-      ? roleMentions.join(' ')
-      : `**${escapeDiscordMarkdown(groupLabel)}**`;
-  const timetableLabel = sourceUrl
-    ? `[Timetable](${sourceUrl})`
-    : 'Timetable';
-  const updateLines = updates.flatMap((update, index) => [
-    ...(index > 0 ? ['>'] : []),
-    ...formatSessionUpdate(update)
-      .split('\n')
-      .map((line) => `> ${line}`),
-  ]);
-
-  return [
-    `> 🚨 ${groupHeader} ${timetableLabel} was updated`,
-    ...updateLines,
-  ].join('\n');
-}
-
 function splitMessage(text: string, limit: number): string[] {
   const chunks: string[] = [];
   let remaining = text;
@@ -266,46 +245,60 @@ async function sendTimetableUpdate(
   const roleNames = getRoleNamesForUpdate(input);
   const requestedRoleNames = new Set(roleNames);
   const roleIdByName = await resolveGroupRoleIds(channel, requestedRoleNames);
-  const roleIds = roleNames
-    .map((roleName) => roleIdByName.get(roleName))
-    .filter((roleId): roleId is string => roleId !== undefined);
   const sourceUrl = getSourceUrl(input.text);
-  const updateBlocks = input.groupsUpdates.flatMap((updates) => {
+  const timetableLabel = sourceUrl
+    ? `[Timetable](${sourceUrl})`
+    : 'Timetable';
+  const timestamp = formatAlgiersDate();
+
+  for (const updates of input.groupsUpdates) {
     if (updates.length === 0) {
-      return [];
+      continue;
     }
 
-    const roleMentions = getRoleNamesForGroupUpdate(input, updates).map(
-      (roleName) => {
-        const roleId = roleIdByName.get(roleName);
-        return roleId ? `<@&${roleId}>` : `@${roleName}`;
-      },
-    );
-    const groupLabel = formatGroupLabel(updates[0], input.sectionDisplayShort);
-
-    return [
-      formatQuotedGroupUpdate(updates, groupLabel, roleMentions, sourceUrl),
-    ];
-  });
-  const content = updateBlocks.join('\n\n');
-  const messageChunks = splitMessage(content, DISCORD_MESSAGE_LIMIT);
-  const alreadyMentioned = new Set<string>();
-
-  for (const chunk of messageChunks) {
-    const allowedRoleIds = roleIds.filter((roleId) => {
-      if (!chunk.includes(`<@&${roleId}>`) || alreadyMentioned.has(roleId)) {
-        return false;
-      }
-
-      alreadyMentioned.add(roleId);
-      return true;
+    const groupRoleNames = getRoleNamesForGroupUpdate(input, updates);
+    const roleIds = groupRoleNames
+      .map((roleName) => roleIdByName.get(roleName))
+      .filter((roleId): roleId is string => roleId !== undefined);
+    const roleLabels = groupRoleNames.map((roleName) => {
+      const roleId = roleIdByName.get(roleName);
+      return roleId ? `<@&${roleId}>` : `@${roleName}`;
     });
-    const payload: MessageCreateOptions = {
-      content: chunk,
-      allowedMentions: { parse: [], roles: allowedRoleIds },
-    };
+    const groupLabel = formatGroupLabel(updates[0], input.sectionDisplayShort);
+    const descriptionChunks = splitMessage(
+      updates.map(formatSessionUpdate).join('\n\n'),
+      DISCORD_EMBED_DESCRIPTION_LIMIT,
+    );
 
-    await channel.send(payload);
+    for (const [index, description] of descriptionChunks.entries()) {
+      const embed = new EmbedBuilder()
+        .setColor(0x5865f2)
+        .setTitle(
+          `${groupLabel} timetable update${index > 0 ? ' (continued)' : ''}`.slice(
+            0,
+            256,
+          ),
+        )
+        .setDescription(description);
+      const roleHeader =
+        roleLabels.length > 0
+          ? roleLabels.join(' ')
+          : `**${escapeDiscordMarkdown(groupLabel)}**`;
+      const content =
+        index === 0
+          ? `🚨 ${roleHeader} ${timetableLabel} was updated (${timestamp})`
+          : `🚨 ${roleHeader} ${timetableLabel} update continued (${timestamp})`;
+      const payload: MessageCreateOptions = {
+        content,
+        embeds: [embed],
+        allowedMentions: {
+          parse: [],
+          roles: index === 0 ? roleIds : [],
+        },
+      };
+
+      await channel.send(payload);
+    }
   }
 }
 
