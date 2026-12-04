@@ -1,8 +1,4 @@
-import {
-  EmbedBuilder,
-  type MessageCreateOptions,
-  type SendableChannels,
-} from 'discord.js';
+import { type MessageCreateOptions, type SendableChannels } from 'discord.js';
 
 import logger from '../../lib/logger.js';
 import { promoDiscordBot } from '../../lib/bots/discord.js';
@@ -35,7 +31,6 @@ type ForwardTimetableUpdateInput = {
 };
 
 const DISCORD_MESSAGE_LIMIT = 2000;
-const DISCORD_EMBED_CHARACTER_LIMIT = 6000;
 
 function getGroupRoleName(group: string): string | null {
   const normalized = group
@@ -88,16 +83,17 @@ function escapeDiscordMarkdown(value: string): string {
     .join('');
 }
 
-function getRoleNamesForUpdate(input: ForwardTimetableUpdateInput): string[] {
-  const isWholeSection = input.groupsUpdates.some((updates) =>
-    updates.some((update) => update.isWholeSection),
-  );
+function getRoleNamesForGroupUpdate(
+  input: ForwardTimetableUpdateInput,
+  updates: TimetableGroupUpdate[],
+): string[] {
   const roleNames = new Set<string>();
+  const isWholeSection = updates.some((update) => update.isWholeSection);
 
   if (isWholeSection) {
     const groupSources = [
       input.sectionDisplayShort,
-      ...input.groupsUpdates.flat().map((update) => update.group),
+      ...updates.map((update) => update.group),
     ].map((value) => value.toUpperCase());
     const families = ['ISIL', 'SIQ'].filter((family) =>
       groupSources.some((value) => value.includes(family)),
@@ -114,21 +110,27 @@ function getRoleNamesForUpdate(input: ForwardTimetableUpdateInput): string[] {
         roleNames.add(`${family} ${number}`);
       }
     }
-  }
+  } else {
+    for (const update of updates) {
+      const roleName = getGroupRoleName(update.group);
 
-  for (const update of input.groupsUpdates.flat()) {
-    if (update.isWholeSection) {
-      continue;
-    }
-
-    const roleName = getGroupRoleName(update.group);
-
-    if (roleName) {
-      roleNames.add(roleName);
+      if (roleName) {
+        roleNames.add(roleName);
+      }
     }
   }
 
   return [...roleNames];
+}
+
+function getRoleNamesForUpdate(input: ForwardTimetableUpdateInput): string[] {
+  return [
+    ...new Set(
+      input.groupsUpdates.flatMap((updates) =>
+        getRoleNamesForGroupUpdate(input, updates),
+      ),
+    ),
+  ];
 }
 
 function formatGroupLabel(
@@ -172,100 +174,23 @@ function formatSessionUpdate(update: TimetableGroupUpdate): string {
   return `**${escapeDiscordMarkdown(`${update.day} ${update.startTime}`)}**\n${icon} ${diff}`;
 }
 
-function splitEmbedDescription(updates: TimetableGroupUpdate[]): string[] {
-  const descriptions: string[] = [];
-  let current = '';
+function formatQuotedUpdate(
+  update: TimetableGroupUpdate,
+  groupLabel: string,
+  roleMentions: string[],
+): string {
+  const header =
+    roleMentions.length > 0
+      ? roleMentions.join(' ')
+      : `**${escapeDiscordMarkdown(groupLabel)}**`;
 
-  for (const update of updates) {
-    const text = formatSessionUpdate(update);
-
-    if (current && current.length + text.length + 2 > 4096) {
-      descriptions.push(current);
-      current = '';
-    }
-
-    if (text.length > 4096) {
-      const parts = splitMessage(text, 4096);
-      if (current) {
-        descriptions.push(current);
-        current = '';
-      }
-      descriptions.push(...parts);
-      continue;
-    }
-
-    current = current ? `${current}\n\n${text}` : text;
-  }
-
-  if (current) {
-    descriptions.push(current);
-  }
-
-  return descriptions;
-}
-
-function createTimetableEmbeds(
-  input: ForwardTimetableUpdateInput,
-  sourceUrl?: string,
-): EmbedBuilder[] {
-  const embeds: EmbedBuilder[] = [];
-
-  for (const updates of input.groupsUpdates) {
-    if (updates.length === 0) {
-      continue;
-    }
-
-    const title = `Timetable update — ${formatGroupLabel(
-      updates[0],
-      input.sectionDisplayShort,
-    )}`;
-    const descriptions = splitEmbedDescription(updates);
-
-    descriptions.forEach((description, index) => {
-      const embed = new EmbedBuilder()
-        .setColor(0x5865f2)
-        .setTitle((index === 0 ? title : `${title} (continued)`).slice(0, 256))
-        .setDescription(description);
-
-      if (sourceUrl) {
-        embed.setURL(sourceUrl);
-      }
-
-      embeds.push(embed);
-    });
-  }
-
-  return embeds;
-}
-
-function batchEmbeds(embeds: EmbedBuilder[]): EmbedBuilder[][] {
-  const batches: EmbedBuilder[][] = [];
-  let batch: EmbedBuilder[] = [];
-  let characterCount = 0;
-
-  for (const embed of embeds) {
-    const embedCharacterCount =
-      (embed.data.title?.length ?? 0) + (embed.data.description?.length ?? 0);
-
-    if (
-      batch.length === 10 ||
-      (batch.length > 0 &&
-        characterCount + embedCharacterCount > DISCORD_EMBED_CHARACTER_LIMIT)
-    ) {
-      batches.push(batch);
-      batch = [];
-      characterCount = 0;
-    }
-
-    batch.push(embed);
-    characterCount += embedCharacterCount;
-  }
-
-  if (batch.length > 0 || batches.length === 0) {
-    batches.push(batch);
-  }
-
-  return batches;
+  return [
+    ...formatSessionUpdate(update)
+      .split('\n')
+      .map((line, index) =>
+        index === 0 ? `> ${header} ${line}` : `> ${line}`,
+      ),
+  ].join('\n');
 }
 
 function splitMessage(text: string, limit: number): string[] {
@@ -338,21 +263,45 @@ async function sendTimetableUpdate(
     .map((roleName) => roleIdByName.get(roleName))
     .filter((roleId): roleId is string => roleId !== undefined);
   const sourceUrl = getSourceUrl(input.text);
-  const embedBatches = batchEmbeds(createTimetableEmbeds(input, sourceUrl));
+  const updateBlocks = input.groupsUpdates.flatMap((updates) => {
+    if (updates.length === 0) {
+      return [];
+    }
+
+    const roleMentions = getRoleNamesForGroupUpdate(input, updates).map(
+      (roleName) => {
+        const roleId = roleIdByName.get(roleName);
+        return roleId ? `<@&${roleId}>` : `@${roleName}`;
+      },
+    );
+    const groupLabel = formatGroupLabel(updates[0], input.sectionDisplayShort);
+
+    return updates.map((update) =>
+      formatQuotedUpdate(update, groupLabel, roleMentions),
+    );
+  });
   const content = [
-    roleIds.map((id) => `<@&${id}>`).join(' '),
-    `🚨 Timetable was updated 🚨!`,
-    ` `,
-    sourceUrl ? `🔗source: ${sourceUrl}` : '',
+    `## 🚨 Timetable was updated 🚨!`,
+    ...updateBlocks,
+    sourceUrl ? `[Open timetable source](${sourceUrl})` : '',
   ]
     .filter(Boolean)
-    .join('\n');
+    .join('\n\n');
+  const messageChunks = splitMessage(content, DISCORD_MESSAGE_LIMIT);
+  const alreadyMentioned = new Set<string>();
 
-  for (const [index, embedBatch] of embedBatches.entries()) {
+  for (const chunk of messageChunks) {
+    const allowedRoleIds = roleIds.filter((roleId) => {
+      if (!chunk.includes(`<@&${roleId}>`) || alreadyMentioned.has(roleId)) {
+        return false;
+      }
+
+      alreadyMentioned.add(roleId);
+      return true;
+    });
     const payload: MessageCreateOptions = {
-      content: index === 0 ? content : undefined,
-      embeds: embedBatch,
-      allowedMentions: { parse: [], roles: index === 0 ? roleIds : [] },
+      content: chunk,
+      allowedMentions: { parse: [], roles: allowedRoleIds },
     };
 
     await channel.send(payload);
