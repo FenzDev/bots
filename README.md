@@ -137,6 +137,8 @@ server are sent as role mentions; other IDs are treated as user mentions.
 Omitting it or using `mentions=[]` sends no Discord mentions. `@everyone`
 pings every server member; use it carefully. For role pings, the role must be
 mentionable or the bot must have permission to mention everyone and roles.
+When the forwarded message text has 1–29 characters, it is placed on the same
+line after the configured mentions.
 `includeBareText` defaults to `true`; set it to `false` to skip messages that
 contain only plain text. Text messages with URL or text-link entities, as well
 as messages containing files, other media, or captions, are still forwarded.

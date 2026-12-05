@@ -212,6 +212,24 @@ function isDiscordAttachmentSizeError(error: unknown): boolean {
   );
 }
 
+function formatMentionAndText(
+  mentionText: string,
+  messageText: string,
+  inlineMessageText: boolean,
+): string {
+  if (!mentionText) {
+    return messageText;
+  }
+
+  if (!messageText) {
+    return mentionText;
+  }
+
+  return inlineMessageText
+    ? `${mentionText} ${messageText}`
+    : `${mentionText}\n${messageText}`;
+}
+
 function createAttachmentFallbackContent(
   mentionText: string,
   messageText: string,
@@ -231,7 +249,14 @@ function createAttachmentFallbackContent(
       ? `${messageText.slice(0, availableTextLength - 3)}...`
       : messageText.slice(0, availableTextLength);
 
-  return [mentionText, visibleMessageText, fileNotice]
+  return [
+    formatMentionAndText(
+      mentionText,
+      visibleMessageText,
+      messageText.length > 0 && messageText.length < 30,
+    ),
+    fileNotice,
+  ]
     .filter(Boolean)
     .join("\n");
 }
@@ -362,7 +387,14 @@ function createForwardPayload(
     }
   }
 
-  const content = [mentionText, forwardedText, mediaFallbackText]
+  const content = [
+    formatMentionAndText(
+      mentionText,
+      forwardedText,
+      messageText.length > 0 && messageText.length < 30,
+    ),
+    mediaFallbackText,
+  ]
     .filter(Boolean)
     .join("\n");
 
@@ -413,7 +445,14 @@ function createMediaGroupAttachmentFallbackContent(
       ? `${messageText.slice(0, availableTextLength - 3)}...`
       : messageText.slice(0, availableTextLength);
 
-  return [mentionText, visibleMessageText, ...fileNotices]
+  return [
+    formatMentionAndText(
+      mentionText,
+      visibleMessageText,
+      messageText.length > 0 && messageText.length < 30,
+    ),
+    ...fileNotices,
+  ]
     .filter(Boolean)
     .join("\n");
 }
