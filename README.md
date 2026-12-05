@@ -81,11 +81,14 @@ for global command propagation.
 
 Discord provides `/help`, `/ping`, `/serverinfo`, `/userinfo`, and the
 administrator-only `/setup` command. `/setup` posts the ISIL/SIQ group panel;
-selecting a group assigns that group role and `Student`, while removing any
-previous ISIL/SIQ group role and the `Foreign` role. Create the `Student` role
-and all eight group roles in Discord before using the panel. The bot needs
-permission to manage those roles, and its highest role must be above the roles
-it assigns and removes.
+selecting a group prompts the member for their real full name, sets their server
+nickname to `Full name [Group]` (for example, `Amina Benali [SIQ 1]`), and
+assigns that group role and `Student`, while removing any previous ISIL/SIQ
+group role and the `Foreign` role. A welcome DM asks members to DM or mention an
+Admin if they entered incorrect information. Create the `Student` role and all
+eight group roles in Discord before using the panel. The bot needs permission
+to manage those roles and nicknames, and its highest role must be above the
+roles it assigns and removes and the member whose nickname it changes.
 When a member reacts to a message forwarded by the bot, it privately sends
 English and French instructions for creating a thread the first time per
 member. This is a direct message, not an ephemeral reply; members who disable

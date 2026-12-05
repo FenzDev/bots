@@ -1,4 +1,14 @@
-import type { ButtonInteraction } from "discord.js";
+import {
+  ActionRowBuilder,
+  ModalBuilder,
+  PermissionFlagsBits,
+  TextInputBuilder,
+  TextInputStyle,
+  type ButtonInteraction,
+  type ModalSubmitInteraction,
+} from "discord.js";
+
+import logger from "../../lib/logger.js";
 
 const GROUP_ROLES = [
   "ISIL 1",
@@ -12,7 +22,13 @@ const GROUP_ROLES = [
 ];
 const STUDENT_ROLE = "Student";
 const FOREIGN_ROLE = "Foreign";
+const NAME_INPUT_ID = "real_name";
 const memberRoleAssignments = new Map<string, Promise<void>>();
+
+function getGroup(customId: string, prefix: string): string | null {
+  const match = customId.match(new RegExp(`^${prefix}(isil|siq)_([1-4])$`, "i"));
+  return match ? `${match[1]} ${match[2]}`.toUpperCase() : null;
+}
 
 function enqueueMemberRoleAssignment(
   key: string,
@@ -30,7 +46,7 @@ function enqueueMemberRoleAssignment(
   });
 }
 
-export async function assignGroupRoles(interaction: ButtonInteraction) {
+export async function showGroupNameModal(interaction: ButtonInteraction) {
   if (!interaction.guild) {
     await interaction.reply({
       content: "Group selection can only be used in a server.",
@@ -39,17 +55,72 @@ export async function assignGroupRoles(interaction: ButtonInteraction) {
     return;
   }
 
-  await interaction.deferReply({ ephemeral: true });
+  const group = getGroup(interaction.customId, "group_");
 
-  const group = interaction.customId
-    .replace("group_", "")
-    .replace("_", " ")
-    .toUpperCase();
-
-  if (!GROUP_ROLES.includes(group)) {
-    await interaction.editReply("Invalid group selection.");
+  if (!group || !GROUP_ROLES.includes(group)) {
+    await interaction.reply({
+      content: "Invalid group selection.",
+      ephemeral: true,
+    });
     return;
   }
+
+  const maxNameLength = 32 - ` [${group}]`.length;
+  const nameInput = new TextInputBuilder()
+    .setCustomId(NAME_INPUT_ID)
+    .setLabel("Your real full name")
+    .setPlaceholder("Enter your first and last name")
+    .setStyle(TextInputStyle.Short)
+    .setMinLength(1)
+    .setMaxLength(maxNameLength)
+    .setRequired(true);
+  const modal = new ModalBuilder()
+    .setCustomId(`group_name_${group.toLowerCase().replace(" ", "_")}`)
+    .setTitle(`Select ${group}`)
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(nameInput),
+    );
+
+  await interaction.showModal(modal);
+}
+
+export async function assignGroupRoles(
+  interaction: ModalSubmitInteraction,
+) {
+  if (!interaction.guild) {
+    await interaction.reply({
+      content: "Group selection can only be used in a server.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const group = getGroup(interaction.customId, "group_name_");
+
+  if (!group || !GROUP_ROLES.includes(group)) {
+    await interaction.reply({
+      content: "Invalid group selection.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  const fullName = interaction.fields
+    .getTextInputValue(NAME_INPUT_ID)
+    .trim()
+    .replace(/\s+/g, " ");
+  const nickname = `${fullName} [${group}]`;
+
+  if (!fullName || nickname.length > 32) {
+    await interaction.reply({
+      content:
+        "Enter a valid full name that fits within Discord's nickname limit.",
+      ephemeral: true,
+    });
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
 
   const guild = interaction.guild;
 
@@ -89,9 +160,42 @@ export async function assignGroupRoles(interaction: ButtonInteraction) {
         ...new Set([...rolesToKeep, groupRole.id, studentRole.id]),
       ];
 
+      const botMember = guild.members.me ?? (await guild.members.fetchMe());
+
+      if (
+        !botMember.permissions.has(PermissionFlagsBits.ManageNicknames) ||
+        !member.manageable
+      ) {
+        await interaction.editReply(
+          "I could not set your server name. Please ask an administrator to check my Manage Nicknames permission and role position.",
+        );
+        return;
+      }
+
+      await member.setNickname(nickname);
       await member.roles.set(roleIds);
+
+      let dmSent = true;
+
+      try {
+        await interaction.user.send({
+          content: `Welcome ${fullName}\nto the server of L3 !\nYou have been set to group ${group}\n\nIf you have made any mistake contact an Admin.`,
+          allowedMentions: { parse: [] },
+        });
+      } catch (error) {
+        dmSent = false;
+        logger.warn(
+          { err: error, guildId: guild.id, userId: interaction.user.id },
+          "Could not DM the group-selection welcome message.",
+        );
+      }
+
       await interaction.editReply(
-        `You now have the <@&${groupRole.id}> and <@&${studentRole.id}> roles.`,
+        `Your server name is now **${nickname}**, and you have the <@&${groupRole.id}> and <@&${studentRole.id}> roles.${
+          dmSent
+            ? " I sent you a welcome DM."
+            : " I couldn't DM you; your DMs may be closed."
+        }`,
       );
     },
   );

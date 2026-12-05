@@ -1,13 +1,24 @@
 import { Events, type Client } from "discord.js";
 
 import logger from "../../lib/logger.js";
-import { assignGroupRoles } from "../../services/discord/assign-group-roles.js";
+import {
+  assignGroupRoles,
+  showGroupNameModal,
+} from "../../services/discord/assign-group-roles.js";
 import { promoDiscordCommands } from "../../services/discord/command-registry.js";
 
 export default async (client: Client) => {
   client.on(Events.InteractionCreate, async (interaction) => {
     try {
       if (interaction.isButton() && interaction.customId.startsWith("group_")) {
+        await showGroupNameModal(interaction);
+        return;
+      }
+
+      if (
+        interaction.isModalSubmit() &&
+        interaction.customId.startsWith("group_name_")
+      ) {
         await assignGroupRoles(interaction);
         return;
       }

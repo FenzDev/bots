@@ -68,7 +68,8 @@ export default async () => {
             "**ISIL:** https://t.me/promo26isil",
             "**SIQ:** https://t.me/+bdsiLVO7F5YyZmRk",
             "",
-            "Choose your group below. You will receive that group role and the Student role.",
+            "Choose your group below, then enter your real full name.",
+            "Your server name will be set to Full name [Group], and you will receive that group role and the Student role.",
           ].join("\n"),
         );
       const isilButtons = [1, 2, 3, 4].map((number) =>
