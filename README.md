@@ -92,7 +92,8 @@ member. This is a direct message, not an ephemeral reply; members who disable
 server DMs may not receive it.
 Administrators can use `/purge amount` to delete up to 100 newest messages from
 the current text channel. Discord skips messages older than 14 days, and the bot
-needs **Manage Messages** permission in the channel.
+needs **Manage Messages** permission in the channel. Forwarding records for
+messages successfully deleted by the command are removed from MongoDB as well.
 
 If the Discord token is blank in development, the bot will not log in and
 Telegram-to-Discord forwarding is ignored until the Discord client is ready.

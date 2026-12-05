@@ -153,6 +153,23 @@ async function findSentDiscordMessage(
   });
 }
 
+async function deleteSentByDiscordMessageIds(
+  toChannelId: string,
+  discordMessageIds: string[],
+) {
+  if (discordMessageIds.length === 0) {
+    return 0;
+  }
+
+  const result = await collection.deleteMany({
+    toChannelId,
+    discordMessageId: { $in: discordMessageIds },
+    status: "sent",
+  });
+
+  return result.deletedCount;
+}
+
 async function release(key: ForwardedMessageKey, reservedAt: Date) {
   await collection.deleteOne({
     ...identityFilter(key),
@@ -167,5 +184,6 @@ export const discordForwardedMessages = {
   markSent,
   findSent,
   findSentDiscordMessage,
+  deleteSentByDiscordMessageIds,
   release,
 };
