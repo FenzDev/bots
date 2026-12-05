@@ -221,7 +221,7 @@ function createAttachmentFallbackContent(
   const fileNotice = messageLink
     ? `[${mediaDescription} could not be attached; open it in Telegram.](${messageLink})`
     : `${mediaDescription} could not be attached, and no direct Telegram message link is available.`;
-  const fixedContent = [fileNotice, mentionText].filter(Boolean).join("\n");
+  const fixedContent = [mentionText, fileNotice].filter(Boolean).join("\n");
   const availableTextLength = Math.max(
     0,
     2000 - fixedContent.length - (messageText ? 1 : 0),
@@ -231,7 +231,7 @@ function createAttachmentFallbackContent(
       ? `${messageText.slice(0, availableTextLength - 3)}...`
       : messageText.slice(0, availableTextLength);
 
-  return [visibleMessageText, fileNotice, mentionText]
+  return [mentionText, visibleMessageText, fileNotice]
     .filter(Boolean)
     .join("\n");
 }
@@ -303,7 +303,7 @@ function createForwardPayload(
     ? new Set<string>()
     : new Set(channel.guild.roles.cache.keys());
   const mentions = formatDiscordMentions(mentionIds, guildRoleIds);
-  const mentionText = mentions.text ? `||${mentions.text}||` : "";
+  const mentionText = mentions.text;
   const files: AttachmentBuilder[] = [];
   const mediaFallbackText = preparedMessages
     .map((prepared) => {
@@ -362,7 +362,7 @@ function createForwardPayload(
     }
   }
 
-  const content = [forwardedText, mediaFallbackText, mentionText]
+  const content = [mentionText, forwardedText, mediaFallbackText]
     .filter(Boolean)
     .join("\n");
 
@@ -401,7 +401,7 @@ function createMediaGroupAttachmentFallbackContent(
         : `${description} could not be attached, and no direct Telegram message link is available.`,
     ];
   });
-  const fixedContent = [...fileNotices, mentionText]
+  const fixedContent = [mentionText, ...fileNotices]
     .filter(Boolean)
     .join("\n");
   const availableTextLength = Math.max(
@@ -413,7 +413,7 @@ function createMediaGroupAttachmentFallbackContent(
       ? `${messageText.slice(0, availableTextLength - 3)}...`
       : messageText.slice(0, availableTextLength);
 
-  return [visibleMessageText, ...fileNotices, mentionText]
+  return [mentionText, visibleMessageText, ...fileNotices]
     .filter(Boolean)
     .join("\n");
 }
