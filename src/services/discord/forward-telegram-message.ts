@@ -13,6 +13,7 @@ import { promoDiscordBot } from "../../lib/bots/discord.js";
 import { discordForwardTracks } from "../../repositories/discord_forward.repository.js";
 import { discordForwardedMessages } from "../../repositories/discord_forwarded_message.repository.js";
 import { discordForwardWebhooks } from "../../repositories/discord_forward_webhook.repository.js";
+import { discordCommentHelpNotifications } from "../../repositories/discord_comment_help_notification.repository.js";
 import { getTelegramOriginalMessageKeys } from "./telegram-message-identity.js";
 import { isBareTextTelegramMessage } from "./telegram-message-filter.js";
 import { formatDiscordMentions } from "./format-mentions.js";
@@ -500,6 +501,7 @@ export async function initializeDiscordForwarding() {
     discordForwardTracks.ensureIndexes(),
     discordForwardedMessages.ensureIndexes(),
     discordForwardWebhooks.ensureIndexes(),
+    discordCommentHelpNotifications.ensureIndexes(),
   ]);
 }
 

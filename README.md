@@ -86,6 +86,10 @@ previous ISIL/SIQ group role and the `Foreign` role. Create the `Student` role
 and all eight group roles in Discord before using the panel. The bot needs
 permission to manage those roles, and its highest role must be above the roles
 it assigns and removes.
+When a member reacts to a message forwarded by the bot, it privately sends
+English and French instructions for creating a thread the first time per
+member. This is a direct message, not an ephemeral reply; members who disable
+server DMs may not receive it.
 
 If the Discord token is blank in development, the bot will not log in and
 Telegram-to-Discord forwarding is ignored until the Discord client is ready.

@@ -47,6 +47,11 @@ async function ensureIndexes() {
       unique: true,
     },
   );
+  await collection.createIndex({
+    toChannelId: 1,
+    discordMessageId: 1,
+    status: 1,
+  });
 }
 
 async function claim(key: ForwardedMessageKey): Promise<Date | null> {
@@ -137,6 +142,17 @@ async function findSent(identityKeys: string[]) {
     .toArray();
 }
 
+async function findSentDiscordMessage(
+  toChannelId: string,
+  discordMessageId: string,
+) {
+  return collection.findOne({
+    toChannelId,
+    discordMessageId,
+    status: "sent",
+  });
+}
+
 async function release(key: ForwardedMessageKey, reservedAt: Date) {
   await collection.deleteOne({
     ...identityFilter(key),
@@ -150,5 +166,6 @@ export const discordForwardedMessages = {
   claim,
   markSent,
   findSent,
+  findSentDiscordMessage,
   release,
 };

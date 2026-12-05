@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits } from "discord.js";
+import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { fileURLToPath } from "node:url";
 
 import { DISCORD_PROMO_BOT_TOKEN, NODE_ENV } from "../../config/env.js";
@@ -6,7 +6,13 @@ import logger from "../logger.js";
 import { loadHandlers } from "./handlers.js";
 
 export const promoDiscordBot = new Client({
-  intents: [GatewayIntentBits.Guilds],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessageReactions],
+  partials: [
+    Partials.Channel,
+    Partials.Message,
+    Partials.Reaction,
+    Partials.User,
+  ],
 });
 
 export async function connectPromoDiscordBot() {
