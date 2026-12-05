@@ -90,6 +90,9 @@ When a member reacts to a message forwarded by the bot, it privately sends
 English and French instructions for creating a thread the first time per
 member. This is a direct message, not an ephemeral reply; members who disable
 server DMs may not receive it.
+Administrators can use `/purge amount` to delete up to 100 newest messages from
+the current text channel. Discord skips messages older than 14 days, and the bot
+needs **Manage Messages** permission in the channel.
 
 If the Discord token is blank in development, the bot will not log in and
 Telegram-to-Discord forwarding is ignored until the Discord client is ready.
